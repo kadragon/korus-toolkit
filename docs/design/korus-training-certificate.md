@@ -21,8 +21,10 @@ Training detection requires an exact-origin KORUS top page and a KORUS child
 frame at `/cm/NUSS_UI/indexForSTD.html`. Within that frame, it requires one
 visible form whose ID ends in `HRPFA1500101_NHRPFA013_01_form` and whose
 descendants include its `_div_url_btn_attfgNo_search` control. The top URL path
-and fragment can vary. The isolated script observes form insertion and watches
-visibility changes while a matching form is present.
+and fragment can vary. Some links to `/poc/mi/IndxCtr/indx.do` carry only an
+opaque `#_v=<value>` fragment, without `cmd` or `mId`. The isolated script
+observes form insertion and watches visibility changes while a matching form
+is present.
 
 The isolated script accepts selections only after the attachment magnifier on the active
 training form opens its file dialog. PDF.js and its parser are packaged in the extension.

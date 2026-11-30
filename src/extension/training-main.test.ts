@@ -47,7 +47,7 @@ function setup() {
   return { root, bound, wrappers, controls };
 }
 
-function activeFrame() {
+function activeFrame(entry = 'https://knue.korus.ac.kr/poc/mi/IndxCtr/indx.do#cmd=menu&mId=HRPFA1500101') {
   const { window } = new JSDOM('<main></main>');
   const doc = window.document;
   const root = doc.querySelector('main')!;
@@ -57,7 +57,7 @@ function activeFrame() {
   const frame = {
     document: doc,
     location: new URL('https://knue.korus.ac.kr/cm/NUSS_UI/indexForSTD.html'),
-    top: { location: new URL('https://knue.korus.ac.kr/poc/mi/IndxCtr/indx.do#cmd=menu&mId=HRPFA1500101') },
+    top: { location: new URL(entry) },
   } as unknown as Window;
   function bind(parent: HTMLElement, suffix: string, control: object) {
     const wrapper = Object.assign(doc.createElement('div'), {
@@ -70,6 +70,18 @@ function activeFrame() {
 }
 
 describe('training form detection', () => {
+  const opaqueMenuEntries = [
+    'https://knue.korus.ac.kr/poc/mi/IndxCtr/indx.do#_v=a12b34c56de',
+    'https://knue.korus.ac.kr/poc/mi/IndxCtr/indx.do#_v=f78g90h12jk',
+  ];
+
+  it.each(opaqueMenuEntries)('recognizes the training form at %s without a menu ID', entry => {
+    const { frame, root } = activeFrame(entry);
+    expect(getTrainingRoot(frame)).toBe(root);
+    root.remove();
+    expect(getTrainingRoot(frame)).toBeUndefined();
+  });
+
   it.each([
     { entry: 'https://example.test/synthetic-entry' },
     { entry: 'https://knue.korus.ac.kr.example.test/synthetic-entry' },
