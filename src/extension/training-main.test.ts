@@ -2,9 +2,11 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
 import { applyTrainingLookup, applyTrainingValues, startTrainingMain } from './training-main';
 import {
-  attachmentButtonId, attachmentDialog, decodeCommand, fieldSuffix, requestEvent, responseEvent,
-  trainingRootId, uploadCompleteEvent, uploadFileKey, type FormField, type FormValues,
+  attachmentDialog, decodeCommand, fieldSuffix, getTrainingRoot, requestEvent, responseEvent,
+  uploadCompleteEvent, uploadFileKey, type FormField, type FormValues,
 } from './training-form';
+
+const trainingRootId = 'mainframe_FrameSet0_HRPFA1500101_NHRPFA013_01_form';
 
 function setup() {
   const { window } = new JSDOM('<main></main>');
@@ -51,7 +53,7 @@ function activeFrame() {
   const root = doc.querySelector('main')!;
   root.id = trainingRootId;
   root.getClientRects = () => [new window.DOMRect(0, 0, 100, 20)] as unknown as DOMRectList;
-  root.append(Object.assign(doc.createElement('button'), { id: attachmentButtonId }));
+  root.append(Object.assign(doc.createElement('button'), { id: root.id + '_div_url_btn_attfgNo_search' }));
   const frame = {
     document: doc,
     location: new URL('https://knue.korus.ac.kr/cm/NUSS_UI/indexForSTD.html'),
@@ -66,6 +68,47 @@ function activeFrame() {
   }
   return { window, doc, root, frame, bind };
 }
+
+describe('training form detection', () => {
+  it.each([
+    { entry: 'https://example.test/synthetic-entry' },
+    { entry: 'https://knue.korus.ac.kr.example.test/synthetic-entry' },
+    { frameUrl: 'https://example.test/cm/NUSS_UI/indexForSTD.html' },
+    { frameUrl: 'https://knue.korus.ac.kr/cm/NUSS_UI/not-indexForSTD.html' },
+  ])('rejects a foreign origin or the wrong frame path ($entry $frameUrl)', ({ entry, frameUrl }) => {
+    const { frame } = activeFrame();
+    const candidate = {
+      ...frame,
+      location: frameUrl ? new URL(frameUrl) : frame.location,
+      top: entry ? { location: new URL(entry) } : frame.top,
+    } as Window;
+    expect(getTrainingRoot(candidate)).toBeUndefined();
+  });
+
+  it('does not treat the toolbar URL or a different form as proof of the training form', () => {
+    const { frame, root } = activeFrame();
+    expect(getTrainingRoot(frame)).toBe(root);
+    root.id = 'mainframe_FrameSet0_Other_form';
+    expect(getTrainingRoot(frame)).toBeUndefined();
+  });
+
+  it('requires an attachment control belonging to the unique visible matching form', () => {
+    const { doc, frame, root } = activeFrame();
+    const other = root.cloneNode(false) as HTMLElement;
+    other.id = 'other_HRPFA1500101_NHRPFA013_01_form';
+    doc.body.append(other);
+    expect(getTrainingRoot(frame)).toBe(root);
+    other.getClientRects = root.getClientRects;
+    expect(getTrainingRoot(frame)).toBeUndefined();
+    other.remove();
+    const attachment = root.firstElementChild!;
+    attachment.id = 'wrong_prefix_HRPFA1500101_NHRPFA013_01_form_div_url_btn_attfgNo_search';
+    expect(getTrainingRoot(frame)).toBeUndefined();
+    doc.body.append(attachment);
+    attachment.id = root.id + '_div_url_btn_attfgNo_search';
+    expect(getTrainingRoot(frame)).toBeUndefined();
+  });
+});
 
 const distinct = { actualHours: 3, actualMinutes: 10, recognizedHours: 2, recognizedMinutes: 45 };
 

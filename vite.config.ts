@@ -4,13 +4,13 @@ import { defineConfig } from 'vite';
 
 export default defineConfig(({ mode }) => {
   const entry = mode === 'content' ? 'content-script' :
-    mode === 'training-main' || mode === 'training-attachment' ? mode : 'settings';
-  const contentScript = entry !== 'settings';
+    mode === 'training-main' || mode === 'training-attachment' || mode === 'background' ? mode : 'settings';
+  const classicScript = entry !== 'settings';
 
   return {
     plugins: [
-      contentScript && {
-        name: 'classic-content-script',
+      classicScript && {
+        name: 'classic-extension-script',
         generateBundle(_options, bundle) {
           const chunk = bundle[`${entry}.js`];
           if (!chunk || chunk.type !== 'chunk' || !/^\(function\s*\(/u.test(chunk.code)) {
@@ -32,14 +32,14 @@ export default defineConfig(({ mode }) => {
     ],
     build: {
       emptyOutDir: mode === 'content',
-      modulePreload: contentScript ? false : undefined,
+      modulePreload: classicScript ? false : undefined,
       rollupOptions: {
         input: `src/extension/${entry}.ts`,
         // PDF.js uses import.meta in its Node and optional rendering paths.
         transform: mode === 'training-attachment' ? { define: { 'import.meta': '{}' } } : undefined,
         output: {
-          codeSplitting: contentScript ? false : undefined,
-          format: contentScript ? 'iife' : undefined,
+          codeSplitting: classicScript ? false : undefined,
+          format: classicScript ? 'iife' : undefined,
           entryFileNames: `${entry}.js`,
         },
       },

@@ -211,12 +211,14 @@
 
       textarea,
       input,
+      select,
       button {
         font: inherit;
       }
 
       textarea,
-      input {
+      input,
+      select {
         display: block;
         width: 100%;
         border: 0;
@@ -233,7 +235,8 @@
         line-height: 1.7;
       }
 
-      input {
+      input,
+      select {
         height: 54px;
         padding: 0 18px;
         font-size: 15px;
@@ -490,6 +493,21 @@
           </div>
           <p id="settings-status" role="status" aria-live="polite"></p>
         </form>
+      </section>
+
+      <section class="glass-card" aria-labelledby="toolbar-title">
+        <div class="card-heading">
+          <h2 id="toolbar-title">툴바 바로가기</h2>
+        </div>
+        <div class="field">
+          <div class="field-heading">
+            <label for="toolbar-menu">아이콘을 클릭하면 열 메뉴</label>
+          </div>
+          <div class="control-shell">
+            <select id="toolbar-menu" disabled></select>
+          </div>
+          <p id="toolbar-menu-status" class="help" role="status"></p>
+        </div>
       </section>
 
       <p class="privacy-note"><span aria-hidden="true">✓</span> 입력한 설정은 이 브라우저의 확장 프로그램 저장소에만 보관돼요.</p>

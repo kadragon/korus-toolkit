@@ -1,8 +1,8 @@
+import { KORUS_ORIGIN, trainingMenu } from './korus-menus';
 import { compactDate } from './training-date';
 
-export const trainingRootId = 'mainframe_FrameSet0_HRPFA1500101_NHRPFA013_01_form';
-export const attachmentButtonId = trainingRootId + '_div_url_btn_attfgNo_search';
-const origin = 'https://knue.korus.ac.kr';
+export const trainingRootSelector = `[id$="${trainingMenu.formSuffix}"]`;
+export const attachmentControlSuffix = 'btn_attfgNo_search';
 
 export const requestEvent = 'korus-toolkit:training-request';
 export const responseEvent = 'korus-toolkit:training-response';
@@ -68,20 +68,11 @@ export type TrainingCommand =
   | { kind: 'select'; field: ClassificationField; value: string }
   | { kind: 'cancel' };
 
-export function isTrainingFrame(frame: Window): boolean {
+export function isTrainingContext(frame: Window): boolean {
   try {
-    return frame.location.origin === origin && frame.location.pathname === '/cm/NUSS_UI/indexForSTD.html';
-  } catch {
-    return false;
-  }
-}
-
-export function isTrainingMenu(frame: Window): boolean {
-  try {
-    const top = frame.top?.location;
-    if (!top || frame === frame.top || top.origin !== origin || top.pathname !== '/poc/mi/IndxCtr/indx.do') return false;
-    const params = new URLSearchParams(top.hash.slice(1));
-    return params.get('cmd') === 'menu' && params.get('mId') === 'HRPFA1500101';
+    const top = frame.top;
+    return !!top && top !== frame && top.location.origin === KORUS_ORIGIN &&
+      frame.location.origin === KORUS_ORIGIN && frame.location.pathname === '/cm/NUSS_UI/indexForSTD.html';
   } catch {
     return false;
   }
@@ -93,14 +84,20 @@ export function isVisible(element: HTMLElement): boolean {
 }
 
 export function getTrainingRoot(frame: Window): HTMLElement | undefined {
-  if (!isTrainingFrame(frame) || !isTrainingMenu(frame)) return undefined;
-  const roots = frame.document.querySelectorAll<HTMLElement>(`[id="${trainingRootId}"]`);
+  if (!isTrainingContext(frame)) return undefined;
+  return getVisibleTrainingRoot([...frame.document.querySelectorAll<HTMLElement>(trainingRootSelector)]);
+}
+
+export function getVisibleTrainingRoot(candidates: readonly HTMLElement[]): HTMLElement | undefined {
+  const roots = candidates.filter(isVisible);
   const root = roots[0];
-  return roots.length === 1 && isVisible(root) && root.querySelector(`[id="${attachmentButtonId}"]`) ? root : undefined;
+  return roots.length === 1 && formControl(root, attachmentControlSuffix) ? root : undefined;
 }
 
 export function formControl(root: HTMLElement, suffix: string): HTMLElement | null {
-  return root.querySelector<HTMLElement>(`[id="${root.id}_div_url_${suffix}"]`);
+  const id = `${root.id}_div_url_${suffix}`;
+  return [...root.querySelectorAll<HTMLElement>(`[id$="_div_url_${suffix}"]`)]
+    .find(control => control.id === id) ?? null;
 }
 
 export function attachmentDialog(doc: Document): { dialog: HTMLElement; input: HTMLInputElement } | undefined {

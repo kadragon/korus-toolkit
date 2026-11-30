@@ -1,7 +1,7 @@
 import { observeTrainingUpload } from './training-upload';
 import {
   attachmentDialog, classifications, decodeCommand, fieldSuffix, formControl, getTrainingRoot, hasTrainingDialog,
-  isTrainingFrame, isVisible, lookupSuffix, requestEvent, responseEvent,
+  isTrainingContext, isVisible, lookupSuffix, requestEvent, responseEvent,
   type ClassificationField, type FormField, type FormValues, type LookupField,
 } from './training-form';
 
@@ -389,7 +389,7 @@ function selectClassification(root: HTMLElement, field: ClassificationField, val
 }
 
 export function startTrainingMain(frame: Window): void {
-  if (!isTrainingFrame(frame)) return;
+  if (!isTrainingContext(frame)) return;
   observeTrainingUpload(frame);
   let ongoing: AbortController | undefined;
   const doc = frame.document;

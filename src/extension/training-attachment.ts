@@ -2,8 +2,8 @@ import { readTrainingPdf } from './training-pdf';
 import type { TrainingCertificate } from './training-certificate';
 import { trainingPanelStyle } from './training-panel-style';
 import {
-  attachmentButtonId, attachmentDialog, classifications, getTrainingRoot, hasTrainingDialog, isTrainingFrame,
-  isTrainingMenu, requestEvent, responseEvent, uploadCompleteEvent, uploadFileKey,
+  attachmentControlSuffix, attachmentDialog, classifications, formControl, getTrainingRoot, getVisibleTrainingRoot,
+  hasTrainingDialog, isTrainingContext, requestEvent, responseEvent, trainingRootSelector, uploadCompleteEvent, uploadFileKey,
   type ClassificationField, type FormField, type FormValues, type LookupField, type TrainingCommand,
 } from './training-form';
 
@@ -55,7 +55,7 @@ type LookupStatus = { button: HTMLButtonElement; status: HTMLElement; settled: b
 export function observeTrainingAttachment(
   frame: Window, readPdf: typeof readTrainingPdf = readTrainingPdf,
 ): void {
-  if (!isTrainingFrame(frame)) return;
+  if (!isTrainingContext(frame)) return;
   const doc = frame.document;
   if (!doc.body) return;
   let armed: {
@@ -82,12 +82,18 @@ export function observeTrainingAttachment(
 
   const refreshButtons = () => {
     const disabled = busy();
-    if (panel) panel.hidden = !!attachmentDialog(doc);
+    if (panel) {
+      const hidden = !!attachmentDialog(doc);
+      if (panel.hidden !== hidden) panel.hidden = hidden;
+    }
     for (const item of Object.values(lookups)) {
       item.button.disabled = disabled || item.settled;
     }
     for (const button of optionButtons) button.disabled = disabled;
-    if (dialogHint) dialogHint.hidden = !disabled || !!lookup;
+    if (dialogHint) {
+      const hidden = !disabled || !!lookup;
+      if (dialogHint.hidden !== hidden) dialogHint.hidden = hidden;
+    }
   };
 
   const onReply = (event: Event) => {
@@ -124,8 +130,7 @@ export function observeTrainingAttachment(
     delete lookups.institution;
   };
 
-  const sync = () => {
-    const root = getTrainingRoot(frame);
+  const sync = (root: HTMLElement | undefined) => {
     if (titleHint && titleHint.parentElement !== root) {
       titleHint.remove();
       titleHint = undefined;
@@ -163,25 +168,44 @@ export function observeTrainingAttachment(
       if (draft && root !== draft) clearPanel();
       else refreshButtons();
     }
-    if (!isTrainingMenu(frame)) observer.disconnect();
   };
 
-  const observer = new (doc.defaultView!.MutationObserver)(sync);
-  const watch = () => observer.observe(doc.body, {
-    childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style', 'aria-hidden'],
+  let candidates: HTMLElement[] = [];
+  const observer = new (doc.defaultView!.MutationObserver)(records => {
+    if (armed || draft || records.some(record => {
+      if (record.type === 'attributes') {
+        const target = record.target as Element;
+        return (record.attributeName === 'id' && target.matches(trainingRootSelector)) ||
+          candidates.some(root => target.contains(root) || root.contains(target));
+      }
+      return candidates.some(root => !root.isConnected || root.contains(record.target)) ||
+        [...record.addedNodes].some(node => node instanceof doc.defaultView!.Element &&
+          (node.matches(trainingRootSelector) || !!node.querySelector(trainingRootSelector)));
+    })) discover();
   });
-  try {
-    frame.top?.addEventListener('hashchange', () => {
-      if (isTrainingMenu(frame)) watch();
-      sync();
+
+  function discover(): void {
+    if (!isTrainingContext(frame)) {
+      observer.disconnect();
+      sync(undefined);
+      return;
+    }
+    const next = [...doc.querySelectorAll<HTMLElement>(trainingRootSelector)];
+    if ((candidates.length > 0) !== (next.length > 0)) watch(next.length > 0);
+    candidates = next;
+    sync(getVisibleTrainingRoot(candidates));
+  }
+
+  function watch(hasCandidates: boolean): void {
+    // A form can mount under any entry route. Observe visibility only while a candidate exists.
+    observer.observe(doc.body, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: hasCandidates ? ['id', 'class', 'style', 'aria-hidden', 'hidden'] : ['id'],
     });
-  } catch {
-    return;
   }
-  if (isTrainingMenu(frame)) {
-    watch();
-    sync();
-  }
+
+  watch(false);
+  discover();
 
   const openPanel = (root: HTMLElement) => {
     draft = root;
@@ -240,7 +264,6 @@ export function observeTrainingAttachment(
     }
     doc.body.append(panel);
     refreshButtons();
-    watch();
   };
 
   function classificationRow(root: HTMLElement, field: ClassificationField): HTMLElement {
@@ -365,14 +388,15 @@ export function observeTrainingAttachment(
 
   const arm = (event: Event) => {
     if (!event.isTrusted || (event.type === 'keydown' && !['Enter', ' '].includes((event as KeyboardEvent).key))) return;
+    const target = event.target;
+    if (!(target instanceof doc.defaultView!.Element) ||
+      !target.closest(`[id$="_div_url_${attachmentControlSuffix}"]`)) return;
     const root = getTrainingRoot(frame);
-    const target = event.target as Node | null;
-    if (!root || !target || !doc.getElementById(attachmentButtonId)?.contains(target) || attachmentDialog(doc)) return;
+    if (!root || !formControl(root, attachmentControlSuffix)?.contains(target) || attachmentDialog(doc)) return;
     if (armed?.root === root && !armed.dialog && Date.now() < armed.deadline) return;
     parsing?.abort();
     if (lookup) send(root, { kind: 'cancel' });
     armed = { root, deadline: Date.now() + 8000, files: new Map(), completed: new Set() };
-    watch();
   };
   for (const event of ['pointerdown', 'keydown', 'click']) doc.addEventListener(event, arm, true);
 
@@ -380,7 +404,7 @@ export function observeTrainingAttachment(
     if (!event.isTrusted || !armed) return;
     const popup = attachmentDialog(doc);
     if (!popup || event.target !== popup.input) return;
-    sync();
+    sync(getTrainingRoot(frame));
     if (!armed || popup.dialog !== armed.dialog || getTrainingRoot(frame) !== armed.root) return;
     for (const file of popup.input.files ?? []) armed.files.set(uploadFileKey(file), file);
   }, true);

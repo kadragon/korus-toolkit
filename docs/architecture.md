@@ -30,8 +30,9 @@ extension entry points -> KORUS integration adapters -> feature logic
 - `src/extension/content-script.ts` is the content-script entry point; it coordinates the observed new-composer and reply-composer lifecycles.
 - `src/extension/korus-new-composer.ts` is the KORUS integration adapter for the observed composer page states, visible body selector, and text-safe insertion operation.
 - `src/extension/settings.ts` coordinates the options-page lifecycle; `settings-controller.ts` owns view-independent settings actions, and `settings-store.ts` owns the browser storage adapter.
+- `src/extension/background.ts` handles toolbar clicks and opens the selected destination from `src/extension/korus-menus.ts`.
 - `src/extension/*.test.ts` contains sanitized extension-boundary tests.
-- `vite.config.ts` defines separate content-script and settings build passes so the classic content-script artifact has no module imports.
+- `vite.config.ts` builds the settings module and the standalone classic extension scripts, including the background service worker.
 - `dist/` is generated unpacked-extension output and is not committed.
 
 ## Data and Trust Boundaries
@@ -39,7 +40,7 @@ extension entry points -> KORUS integration adapters -> feature logic
 - KORUS page content is untrusted input; validate shape before use.
 - Credentials, session identifiers, cookies, employee/student data, and document content are sensitive.
 - Prefer in-memory processing. Persistence requires a named purpose, minimal fields, retention rule, and deletion path.
-- The settings page persists only the operator's one prefill phrase and one operator-supplied placeholder value through extension-local storage; an empty phrase or unresolved placeholder disables later insertion, and KORUS page content is not stored.
+- The settings page persists the operator's prefill phrase, placeholder value, and toolbar menu ID through extension-local storage. An empty phrase or unresolved placeholder disables later insertion. KORUS page content is not stored.
 - The composer adapter reads only the configured phrase and placeholder value and mutates only the validated visible editor on the exact observed pages; unsupported page states fail closed.
 - Browser permissions and host permissions are security boundaries, not convenience flags.
 
