@@ -1,5 +1,8 @@
+import { resolveKorusMenu } from './korus-menus';
+
 export const PREFILL_PHRASE_KEY = 'prefillPhrase';
 export const PREFILL_PLACEHOLDER_KEY = 'prefillPlaceholder';
+const toolbarMenuKey = 'toolbarMenuId';
 
 export interface PhraseSettings {
   phrase: string;
@@ -74,4 +77,29 @@ export function createPhraseStore(api: ExtensionApi = getExtensionApi()): Phrase
 
 export function isPhraseEnabled(phrase: string): boolean {
   return phrase.length > 0;
+}
+
+export function createToolbarMenuStore(api: ExtensionApi = getExtensionApi()) {
+  return {
+    load: () =>
+      new Promise<ReturnType<typeof resolveKorusMenu>>((resolve, reject) => {
+        api.storage.local.get(toolbarMenuKey, (items) => {
+          if (api.runtime?.lastError) {
+            reject(new Error('Could not load the toolbar menu.'));
+            return;
+          }
+          resolve(resolveKorusMenu(items[toolbarMenuKey]));
+        });
+      }),
+    save: (id: string) =>
+      new Promise<void>((resolve, reject) => {
+        api.storage.local.set({ [toolbarMenuKey]: resolveKorusMenu(id).id }, () => {
+          if (api.runtime?.lastError) {
+            reject(new Error('Could not save the toolbar menu.'));
+            return;
+          }
+          resolve();
+        });
+      }),
+  };
 }

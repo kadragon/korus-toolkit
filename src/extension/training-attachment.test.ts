@@ -2,8 +2,47 @@ import { JSDOM } from 'jsdom';
 import { expect, it, vi } from 'vitest';
 import { observeTrainingAttachment } from './training-attachment';
 import {
-  attachmentButtonId, decodeCommand, requestEvent, responseEvent, trainingRootId, uploadCompleteEvent, uploadFileKey,
+  decodeCommand, requestEvent, responseEvent, trainingRootSelector, uploadCompleteEvent, uploadFileKey,
 } from './training-form';
+
+const trainingRootId = 'alternate_FrameSet4_HRPFA1500101_NHRPFA013_01_form';
+const attachmentButtonId = trainingRootId + '_div_url_btn_attfgNo_search';
+
+it('discovers a later form and reacts to visibility without rescanning unrelated changes', async () => {
+  const { window } = new JSDOM('<aside></aside><div id="form-host" style="visibility: hidden"></div>');
+  const doc = window.document;
+  const scan = vi.spyOn(doc, 'querySelectorAll');
+  const frame = {
+    document: doc,
+    location: new URL('https://knue.korus.ac.kr/cm/NUSS_UI/indexForSTD.html'),
+    top: { location: new URL('https://knue.korus.ac.kr/synthetic-entry') },
+  } as unknown as Window;
+  observeTrainingAttachment(frame);
+  scan.mockClear();
+
+  const unrelated = doc.querySelector('aside')!;
+  unrelated.style.color = 'red';
+  unrelated.append(doc.createElement('div'));
+  await Promise.resolve();
+  expect(scan).not.toHaveBeenCalledWith(trainingRootSelector);
+
+  const host = doc.getElementById('form-host')!;
+  host.innerHTML = `<main id="${trainingRootId}"><button id="${attachmentButtonId}"></button><div id="${trainingRootId}_stc_titlebar"></div></main>`;
+  const root = host.querySelector('main')!;
+  const rect = new window.DOMRect(0, 0, 100, 20);
+  root.getClientRects = () => [rect] as unknown as DOMRectList;
+  root.lastElementChild!.getBoundingClientRect = () => rect;
+  await Promise.resolve();
+  expect(root.textContent).toBe('');
+  host.style.visibility = 'visible';
+  await Promise.resolve();
+  expect(root.textContent).toContain('PDF 이수증을 업로드하면 자동으로 분석합니다.');
+
+  host.style.visibility = 'hidden';
+  await Promise.resolve();
+  expect(root.textContent).toBe('');
+  window.close();
+});
 
 it.each([
   { parsed: true, multiple: false },
@@ -23,7 +62,7 @@ it.each([
   const frame = {
     document: doc,
     location: new URL('https://knue.korus.ac.kr/cm/NUSS_UI/indexForSTD.html'),
-    top: { location: new URL('https://knue.korus.ac.kr/poc/mi/IndxCtr/indx.do#cmd=menu&mId=HRPFA1500101'), addEventListener() {} },
+    top: { location: new URL('https://knue.korus.ac.kr/synthetic-entry') },
   } as unknown as Window;
   const listeners = vi.spyOn(window.EventTarget.prototype, 'addEventListener');
   // Invoke the registered listeners with explicit trust. JSDOM only dispatches untrusted user events.

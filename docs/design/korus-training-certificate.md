@@ -13,6 +13,19 @@ last confirmed selection. The choices are available after closing the native dia
 including when certificate parsing fails.
 The user still controls attachment upload, dialog dismissal, and saving the application.
 
+The toolbar icon opens 교육훈련 실적관리 in a new tab by default. The options page
+stores the selected menu ID locally, and the background service worker resolves the
+destination from the menu registry. Add a registry entry to offer another destination.
+
+Training detection requires an exact-origin KORUS top page and a KORUS child
+frame at `/cm/NUSS_UI/indexForSTD.html`. Within that frame, it requires one
+visible form whose ID ends in `HRPFA1500101_NHRPFA013_01_form` and whose
+descendants include its `_div_url_btn_attfgNo_search` control. The top URL path
+and fragment can vary. Some links to `/poc/mi/IndxCtr/indx.do` carry only an
+opaque `#_v=<value>` fragment, without `cmd` or `mId`. The isolated script
+observes form insertion and watches visibility changes while a matching form
+is present.
+
 The isolated script accepts selections only after the attachment magnifier on the active
 training form opens its file dialog. PDF.js and its parser are packaged in the extension.
 The extension uses embedded text and does not package external CMaps or use OCR.

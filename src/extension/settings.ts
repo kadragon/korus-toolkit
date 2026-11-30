@@ -1,5 +1,6 @@
+import { korusMenus, trainingMenu } from './korus-menus';
 import { SettingsController, type SettingsView } from './settings-controller';
-import { createPhraseStore } from './settings-store';
+import { createPhraseStore, createToolbarMenuStore } from './settings-store';
 
 function requiredElement<T extends Element>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -46,3 +47,36 @@ try {
 } catch {
   view.setStatus('확장 프로그램 저장소를 사용할 수 없습니다.');
 }
+
+const menuInput = requiredElement<HTMLSelectElement>('#toolbar-menu');
+const menuStatus = requiredElement<HTMLElement>('#toolbar-menu-status');
+for (const menu of korusMenus) {
+  menuInput.add(new Option(menu.label, menu.id));
+}
+
+async function setupToolbarMenu(): Promise<void> {
+  let savedMenuId: string = trainingMenu.id;
+  try {
+    const store = createToolbarMenuStore();
+    savedMenuId = (await store.load()).id;
+    menuInput.value = savedMenuId;
+    menuInput.disabled = false;
+    menuInput.addEventListener('change', async () => {
+      menuInput.disabled = true;
+      try {
+        await store.save(menuInput.value);
+        savedMenuId = menuInput.value;
+        menuStatus.textContent = '바로가기 메뉴를 저장했어요.';
+      } catch {
+        menuInput.value = savedMenuId;
+        menuStatus.textContent = '바로가기 메뉴를 저장하지 못했어요. 다시 시도해 주세요.';
+      } finally {
+        menuInput.disabled = false;
+      }
+    });
+  } catch {
+    menuStatus.textContent = '바로가기 메뉴를 불러오지 못했어요. 설정 페이지를 다시 열어 주세요.';
+  }
+}
+
+void setupToolbarMenu();

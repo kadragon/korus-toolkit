@@ -1,10 +1,10 @@
 {
   "name": "korus-toolkit",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build --mode content && vite build --mode settings && vite build --mode training-main && vite build --mode training-attachment",
+    "build": "vite build --mode content && vite build --mode settings && vite build --mode background && vite build --mode training-main && vite build --mode training-attachment",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
