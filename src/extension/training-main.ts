@@ -315,8 +315,32 @@ async function enterCourse(popup: HTMLElement, value: string, active: () => bool
   return true;
 }
 
+async function searchCourse(popup: HTMLElement, value: string, active: () => boolean): Promise<boolean> {
+  const ready = await waitFor(() => {
+    const query = linkedControl(formControl(popup, 'edt_crsecNm'));
+    const button = linkedControl(formControl(popup, 'View_VM00024466_btn_0'));
+    const confirm = linkedControl(formControl(popup, 'View_VM00024467_btn_0'));
+    return query?.set_value && button?.click && confirm?.click ? { query, button, confirm } : undefined;
+  }, active, 6000);
+  if (!ready || !active()) return false;
+  ready.query.set_value!(value);
+  if (modelValue(ready.query) !== value) return false;
+  ready.button.click!();
+  const name = normalizeName(value);
+  const match = () => {
+    const matches = resultCells(popup, 'course').filter(cell => normalizeName(cell.textContent ?? '') === name);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const cell = await waitFor(match, active, 6000);
+  if (!cell || !active()) return false;
+  selectRow(cell, false);
+  if (!active() || match() !== cell) return false;
+  ready.confirm.click!();
+  return true;
+}
+
 export async function applyTrainingLookup(
-  frame: Window, root: HTMLElement, field: LookupField, value: string, controller: AbortController,
+  frame: Window, root: HTMLElement, field: LookupField, value: string, controller: AbortController, searchable = false,
 ): Promise<boolean> {
   const doc = root.ownerDocument;
   const config = lookups[field];
@@ -341,7 +365,8 @@ export async function applyTrainingLookup(
     if (!popup) return false;
     const popupActive = () => safe() && visibleLookup(doc, suffix) === popup;
     if (field === 'course') {
-      if (!await enterCourse(popup, value, popupActive)) return false;
+      const entered = searchable ? searchCourse(popup, value, popupActive) : enterCourse(popup, value, popupActive);
+      if (!await entered) return false;
     } else {
       const institutionPopup = popup;
       if (!await waitFor(() => readyInstitutionLookup(institutionPopup) ? true : undefined, popupActive, 6000)) return false;
@@ -433,8 +458,8 @@ export function startTrainingMain(frame: Window): void {
     } else {
       const controller = new AbortController();
       ongoing = controller;
-      const { field, value } = command;
-      void applyTrainingLookup(frame, root, field, value, controller).catch(() => false).then(applied => {
+      const { field, value, search } = command;
+      void applyTrainingLookup(frame, root, field, value, controller, search === true).catch(() => false).then(applied => {
         ongoing = undefined;
         if (!controller.signal.aborted) reply({ kind: 'lookup', field, applied });
         else reply({ kind: 'lookup', field, applied: false, cancelled: true });

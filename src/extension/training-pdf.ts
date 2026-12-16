@@ -24,17 +24,34 @@ function textLines(items: readonly PositionedText[]): string[] {
       rows.push([item]);
     }
   }
-  return rows.map(row => {
+  const lines = rows.map(row => {
     row.sort((a, b) => a.transform[4] - b.transform[4]);
-    let line = '';
+    let text = '';
     let previousEnd = row[0].transform[4];
     for (const item of row) {
-      if (item.transform[4] - previousEnd > Math.max(1, item.height * 0.12)) line += ' ';
-      line += item.str;
+      if (item.transform[4] - previousEnd > Math.max(1, item.height * 0.12)) text += ' ';
+      text += item.str;
       previousEnd = item.transform[4] + item.width;
     }
-    return line;
+    const height = Math.max(...row.map(item => item.height));
+    return { text, y: row[0].transform[5], height, left: row[0].transform[4], right: previousEnd };
   });
+  // A value cell that wraps can straddle its vertically centered label, e.g. "과정 :" between
+  // the two halves of a long course name. Join those halves onto the label row.
+  const merged: string[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (!/[:：]\s*$/u.test(line.text)) {
+      merged.push(line.text);
+      continue;
+    }
+    const wraps = (other: typeof line | undefined) => !!other && other.left >= line.right - 2 &&
+      Math.abs(other.y - line.y) < line.height && !/[:：]/u.test(other.text);
+    const above = wraps(lines[index - 1]) && merged.at(-1) === lines[index - 1].text ? merged.pop() : undefined;
+    const below = wraps(lines[index + 1]) ? lines[++index].text : undefined;
+    merged.push([line.text.trimEnd(), above, below].filter(Boolean).join(' '));
+  }
+  return merged;
 }
 
 export async function readTrainingPdf(

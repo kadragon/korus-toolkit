@@ -3,7 +3,7 @@ import type { TrainingCertificate } from './training-certificate';
 import { trainingPanelStyle } from './training-panel-style';
 import {
   attachmentControlSuffix, attachmentDialog, classifications, formControl, getTrainingRoot, getVisibleTrainingRoot,
-  hasTrainingDialog, isTrainingContext, requestEvent, responseEvent, trainingRootSelector, uploadCompleteEvent, uploadFileKey,
+  hasTrainingDialog, isTrainingContext, registeredCourseInstitutions, requestEvent, responseEvent, trainingRootSelector, uploadCompleteEvent, uploadFileKey,
   type ClassificationField, type FormField, type FormValues, type LookupField, type TrainingCommand,
 } from './training-form';
 
@@ -303,7 +303,7 @@ export function observeTrainingAttachment(
     return row;
   }
 
-  const showLookup = (root: HTMLElement, field: LookupField, label: string, value: string) => {
+  const showLookup = (root: HTMLElement, field: LookupField, label: string, value: string, search = false) => {
     const row = doc.createElement('div');
     row.className = 'kt-lookup';
     const labelAndValue = doc.createElement('div');
@@ -349,7 +349,7 @@ export function observeTrainingAttachment(
       lookup = field;
       result.textContent = field === 'course' ? '입력 중…' : '조회 중…';
       refreshButtons();
-      send(root, { kind: 'lookup', field, value });
+      send(root, { kind: 'lookup', field, value, ...(search ? { search } : {}) });
     });
     actions.append(button, copy);
     row.append(labelAndValue, actions, result);
@@ -381,7 +381,10 @@ export function observeTrainingAttachment(
       disclosure.append(summary, content);
       details?.append(disclosure);
     }
-    if (certificate.course) showLookup(root, 'course', '과정명', certificate.course);
+    if (certificate.course) {
+      const registered = !!certificate.institution && registeredCourseInstitutions.has(certificate.institution);
+      showLookup(root, 'course', '과정명', certificate.course, registered);
+    }
     if (certificate.institution) showLookup(root, 'institution', '교육기관', certificate.institution);
     refreshButtons();
   }
