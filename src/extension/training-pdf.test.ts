@@ -5,8 +5,12 @@ import { readTrainingPdf } from './training-pdf';
 vi.mock('pdfjs-dist', () => vi.importActual('pdfjs-dist/legacy/build/pdf.mjs'));
 vi.mock('pdfjs-dist/build/pdf.worker.mjs', () => vi.importActual('pdfjs-dist/legacy/build/pdf.worker.mjs'));
 
-function syntheticPdf(lines: string[]): Blob {
-  const characters = [...new Set(lines.join(''))];
+type Line = string | [text: string, x: number, y: number];
+
+function syntheticPdf(lines: Line[]): Blob {
+  const placed = lines.map((line, index): [string, number, number] =>
+    typeof line === 'string' ? [line, 40, 750 - index * 20] : line);
+  const characters = [...new Set(placed.map(([text]) => text).join(''))];
   const hex = (text: string) => [...text].map(char => char.charCodeAt(0).toString(16).padStart(4, '0')).join('');
   const encoding = [
     '/CIDInit /ProcSet findresource begin 12 dict begin begincmap',
@@ -25,7 +29,7 @@ function syntheticPdf(lines: string[]): Blob {
     '<< /Type /Font /Subtype /Type0 /BaseFont /Synthetic /Encoding /Identity-H /DescendantFonts [5 0 R] /ToUnicode 6 0 R >>',
     '<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Synthetic /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 600 >>',
     stream(encoding),
-    stream(lines.map((line, index) => `BT /F 12 Tf 40 ${750 - index * 20} Td <${hex(line)}> Tj ET`).join('\n')),
+    stream(placed.map(([text, x, y]) => `BT /F 12 Tf ${x} ${y} Td <${hex(text)}> Tj ET`).join('\n')),
   ];
   let file = '%PDF-1.7\n';
   const offsets = objects.map((object, index) => {
@@ -51,6 +55,20 @@ describe('local PDF text extraction', () => {
       course: '모형 조립 입문',
       begin: '20310203', end: '20310304',
       actual: { hours: 2, minutes: 45 }, recognized: { hours: 2, minutes: 45 },
+    });
+  });
+
+  it('joins a wrapped value that straddles its vertically centered label', async () => {
+    const certificate = syntheticPdf([
+      ['성 명 : 가상인물', 100, 530],
+      ['가상 연수 과정 첫째 줄', 160, 505],
+      ['과 정 :', 100, 500],
+      ['둘째 줄', 160, 492],
+      ['기 간 : 2031.02.03. ~ 2031.03.04.', 100, 470],
+    ]);
+    await expect(readTrainingPdf(certificate, new AbortController().signal)).resolves.toMatchObject({
+      course: '가상 연수 과정 첫째 줄 둘째 줄',
+      begin: '20310203', end: '20310304',
     });
   });
 

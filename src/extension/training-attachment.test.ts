@@ -164,6 +164,8 @@ it.each([
 
   if (parsed && !multiple) {
     trusted(panelButtons[1], 'click');
+    expect(JSON.parse((send.mock.lastCall![0] as CustomEvent<string>).detail))
+      .toEqual({ kind: 'lookup', field: 'course', value: '가상 과정명' });
     expect(first.disabled).toBe(true);
     root.dispatchEvent(new window.CustomEvent(responseEvent, {
       detail: JSON.stringify({ kind: 'lookup', field: 'course', applied: false }),

@@ -29,6 +29,8 @@ export const lookupSuffix = {
   institution: '_NHRPFA007_01_form',
 } as const;
 export type LookupField = keyof typeof lookupSuffix;
+// Courses of these institutions are registered in KORUS, so the course popup finds them by name.
+export const registeredCourseInstitutions: ReadonlySet<string> = new Set(['국가공무원인재개발원']);
 
 export const classifications = {
   learningMethod: {
@@ -64,7 +66,7 @@ export type ClassificationField = keyof typeof classifications;
 
 export type TrainingCommand =
   | { kind: 'fill'; values: FormValues }
-  | { kind: 'lookup'; field: LookupField; value: string }
+  | { kind: 'lookup'; field: LookupField; value: string; search?: true }
   | { kind: 'select'; field: ClassificationField; value: string }
   | { kind: 'cancel' };
 
@@ -139,7 +141,10 @@ export function decodeCommand(detail: unknown): TrainingCommand | undefined {
     if (!command || typeof command !== 'object') return undefined;
     if (command.kind === 'cancel') return { kind: 'cancel' };
     if (command.kind === 'lookup' && (command.field === 'course' || command.field === 'institution') &&
-      validText(command.value, command.field === 'course' ? 200 : 100)) return command;
+      validText(command.value, command.field === 'course' ? 200 : 100)) {
+      const search = command.field === 'course' && command.search === true;
+      return { kind: 'lookup', field: command.field, value: command.value, ...(search ? { search } : {}) };
+    }
     if (command.kind === 'select' && typeof command.field === 'string' && Object.hasOwn(classifications, command.field)) {
       const field = command.field as ClassificationField;
       const value: unknown = command.value;

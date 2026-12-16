@@ -167,6 +167,10 @@ describe('Nexacro training binding', () => {
       { classification: '가상분류' }, { begin: '20310229' }, { recognizedMinutes: 60 }, { actualHours: '3' },
     ]) expect(decodeCommand(JSON.stringify({ kind: 'fill', values }))).toBeUndefined();
     expect(decodeCommand(JSON.stringify({ kind: 'fill', values: distinct }))).toEqual({ kind: 'fill', values: distinct });
+    expect(decodeCommand(JSON.stringify({ kind: 'lookup', field: 'course', value: '가상', search: true, extra: 1 })))
+      .toEqual({ kind: 'lookup', field: 'course', value: '가상', search: true });
+    expect(decodeCommand(JSON.stringify({ kind: 'lookup', field: 'institution', value: '가상', search: true })))
+      .toEqual({ kind: 'lookup', field: 'institution', value: '가상' });
   });
 
   it('requires a unique visible native file dialog, matching title and input signature', () => {
@@ -375,5 +379,53 @@ describe('Nexacro training binding', () => {
     expect(search).not.toHaveBeenCalled();
     expect(query).not.toHaveBeenCalled();
     expect(saved).toBe('가상 과정명');
+  });
+
+  it.each(['unique', 'missing'] as const)('searches a registered course and confirms its row (%s)', async outcome => {
+    vi.useFakeTimers();
+    const { window, doc, root, frame, bind } = activeFrame();
+    try {
+      const popup = Object.assign(doc.createElement('div'), {
+        id: 'synthetic_NHRHFA005_01_form', getClientRects: root.getClientRects,
+      });
+      const name = '가상 등록 과정';
+      let saved = '';
+      let query = '';
+      let selected = '';
+      bind(root, 'edt_crsecNm', { get_value: () => saved });
+      bind(root, 'btn_crsecNm', { click: () => doc.body.append(popup) });
+      bind(popup, 'edt_crsecNm', { get_value: () => query, set_value: (value: string) => { query = value; } });
+      const direct = vi.fn();
+      bind(popup, 'edt_inputCrsecNm', { set_value: direct }).append(doc.createElement('input'));
+      const row = (index: number, text: string) => {
+        const cell = Object.assign(doc.createElement('div'), {
+          id: `${popup.id}_div_url_grd_list_body_gridrow_${index}_cell_${index}_1GridCellTextContainerElement`,
+          textContent: text,
+          getClientRects: root.getClientRects,
+          getBoundingClientRect: () => new window.DOMRect(0, 0, 100, 20),
+        });
+        cell.addEventListener('click', () => { selected = text; });
+        popup.append(cell);
+      };
+      row(0, '기타교육과정');
+      bind(popup, 'View_VM00024466_btn_0', { click: () => {
+        popup.querySelectorAll('[id*="_gridrow_"]').forEach(cell => cell.remove());
+        if (outcome === 'unique') row(0, name);
+      } });
+      const confirm = vi.fn(() => { saved = selected; popup.remove(); });
+      bind(popup, 'View_VM00024467_btn_0', { click: confirm });
+
+      const result = applyTrainingLookup(frame, root, 'course', name, new AbortController(), true);
+      await vi.advanceTimersByTimeAsync(7000);
+
+      expect(await result).toBe(outcome === 'unique');
+      expect(query).toBe(name);
+      expect(direct).not.toHaveBeenCalled();
+      expect(confirm).toHaveBeenCalledTimes(outcome === 'unique' ? 1 : 0);
+      expect(saved).toBe(outcome === 'unique' ? name : '');
+    } finally {
+      window.close();
+      vi.useRealTimers();
+    }
   });
 });
