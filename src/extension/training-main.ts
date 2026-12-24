@@ -359,6 +359,8 @@ export async function applyTrainingLookup(
   };
   const manualEvents = ['pointerdown', 'keydown', 'input'];
   for (const event of manualEvents) doc.addEventListener(event, manualInteraction, true);
+  // A cancel request sent to a removed form never reaches the document listener.
+  const removalCheck = setInterval(() => { if (!root.isConnected) controller.abort(); }, 40);
   try {
     trigger.click();
     popup = await waitFor(() => visibleLookup(doc, suffix), safe);
@@ -396,6 +398,7 @@ export async function applyTrainingLookup(
         normalizeName(current) === normalizeName(value) ? true : undefined;
     }, active)) === true;
   } finally {
+    clearInterval(removalCheck);
     for (const event of manualEvents) doc.removeEventListener(event, manualInteraction, true);
   }
 }
