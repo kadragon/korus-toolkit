@@ -493,4 +493,44 @@ describe('Nexacro training binding', () => {
       vi.useRealTimers();
     }
   });
+
+  it('ends a pending search when its form is removed so a reopened form can start again', async () => {
+    vi.useFakeTimers();
+    const { window, doc, root, frame, bind } = activeFrame();
+    try {
+      const popup = Object.assign(doc.createElement('div'), {
+        id: 'synthetic_NHRPFA007_01_form', getClientRects: root.getClientRects,
+      });
+      let query = '';
+      const dataset = { addEventHandler() {}, removeEventHandler: vi.fn() };
+      const searched = vi.fn();
+      bind(popup, 'edt_edcInsttNm', { get_value: () => query, set_value: (value: string) => { query = value; } });
+      bind(popup, 'grd_list', { getBindDataset: () => dataset });
+      bind(popup, 'View_VM00023948_btn_0', { click: searched });
+      const reopened = root.cloneNode(true) as HTMLElement;
+      for (const form of [root, reopened]) {
+        form.getClientRects = root.getClientRects;
+        bind(form, 'edt_edcInsttNm', { get_value: () => '' });
+        bind(form, 'btn_edcInsttNm', { click: () => doc.body.append(popup) });
+      }
+      startTrainingMain(frame);
+      const lookup = (form: HTMLElement) => form.dispatchEvent(new window.CustomEvent(requestEvent, {
+        bubbles: true, detail: JSON.stringify({ kind: 'lookup', field: 'institution', value: 'Sample Institute' }),
+      }));
+
+      lookup(root);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(searched).toHaveBeenCalledOnce();
+      popup.remove();
+      root.replaceWith(reopened);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(dataset.removeEventHandler).toHaveBeenCalledOnce();
+      lookup(reopened);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(searched).toHaveBeenCalledTimes(2);
+    } finally {
+      window.close();
+      vi.useRealTimers();
+    }
+  });
 });
