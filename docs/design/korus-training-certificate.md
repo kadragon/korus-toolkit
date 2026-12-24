@@ -3,6 +3,8 @@
 The training dialog title explains that uploaded PDFs are analyzed automatically.
 The extension collects successful upload confirmations while the file dialog is open.
 After the dialog closes, it reads the single confirmed PDF locally and shows the result panel.
+A confirmation names a file only by name and size. When different selected files share both,
+the extension reads none of them and asks for a single PDF.
 It fills empty dates, durations, and explicitly
 labeled training content. One explicit duration defaults both time fields, while distinct
 actual and recognized durations are kept separate. It shows the extracted

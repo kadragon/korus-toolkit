@@ -292,6 +292,35 @@ it.each(['hidden', 'left', 'reattached'] as const)('cancels a pending lookup onc
   close();
 });
 
+it.each([
+  { when: 'after its upload', steps: ['select first', 'confirm', 'select second'], reads: 'first' },
+  { when: 'during its upload', steps: ['select first', 'select second', 'confirm'], reads: 'neither' },
+  { when: 'after its upload and uploaded too', steps: ['select first', 'confirm', 'select second', 'confirm'], reads: 'neither' },
+  { when: 'by itself', steps: ['select first', 'select first', 'confirm', 'confirm'], reads: 'first' },
+])('reads only a confirmed upload when a file is replaced $when', async ({ steps, reads }) => {
+  const { doc, root, read, trusted, openDialog, settle, close } = openResultPanel(registered);
+  const { File, CustomEvent } = doc.defaultView!;
+  const first = new File(['first'], 'fixture.pdf', { lastModified: 1 });
+  const second = new File(['other'], 'fixture.pdf', { lastModified: 2 });
+  trusted(doc, 'pointerdown', doc.getElementById(attachmentButtonId)!);
+  const dialog = openDialog();
+  const input = dialog.querySelector('input')!;
+  for (const step of steps) {
+    if (step === 'confirm') {
+      root.dispatchEvent(new CustomEvent(uploadCompleteEvent, { detail: JSON.stringify([uploadFileKey(first)]) }));
+      continue;
+    }
+    Object.defineProperty(input, 'files', { configurable: true, value: [step === 'select first' ? first : second] });
+    trusted(doc, 'change', input);
+  }
+  dialog.remove();
+  await settle();
+  expect(read.mock.calls.map(([file]) => file)).toEqual(reads === 'first' ? [first] : []);
+  if (reads === 'first') expect(read.mock.calls[0][0]).toBe(first);
+  else expect(doc.querySelector('section')!.textContent).toContain('자동 입력할 PDF를 하나만 선택하세요.');
+  close();
+});
+
 it('abandons a certificate still being read when its panel is hidden', async () => {
   const { doc, commands, read, trusted, upload, settle, button, close } = openResultPanel(registered);
   let finish!: (certificate: TrainingCertificate) => void;
