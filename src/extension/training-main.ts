@@ -144,7 +144,7 @@ export function startTrainingMain(frame: Window): void {
       reply({ kind: 'lookup', field: command.field, applied: false });
     } else {
       const { field } = command;
-      void lookup.start(root, command).then(({ applied, cancelled }) => {
+      lookup.start(root, command, ({ applied, cancelled }) => {
         reply({ kind: 'lookup', field, applied, ...(cancelled ? { cancelled } : {}) });
       });
     }

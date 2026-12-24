@@ -240,8 +240,8 @@ export interface LookupOutcome {
 export interface TrainingLookup {
   /** One lookup runs at a time. Check this before `start`. */
   readonly pending: boolean;
-  /** Drives the KORUS popup until the form holds the value. Never rejects. */
-  start(root: HTMLElement, request: LookupRequest): Promise<LookupOutcome>;
+  /** Drives the KORUS popup until the form holds the value. `settled` runs in the same turn that ends `pending`. */
+  start(root: HTMLElement, request: LookupRequest, settled: (outcome: LookupOutcome) => void): void;
   /** Stops the pending lookup when `owner` is the form that started it, visible or not. */
   cancel(owner: EventTarget | null): void;
 }
@@ -250,13 +250,14 @@ export function createTrainingLookup(frame: Window): TrainingLookup {
   let ongoing: { root: HTMLElement; controller: AbortController } | undefined;
   return {
     get pending() { return !!ongoing; },
-    async start(root, request) {
+    start(root, request, settled) {
       const controller = new AbortController();
       ongoing = { root, controller };
-      const applied = await runLookup(frame, root, request, controller).catch(() => false);
-      ongoing = undefined;
-      const cancelled = controller.signal.aborted;
-      return { applied: applied && !cancelled, cancelled };
+      void runLookup(frame, root, request, controller).catch(() => false).then(applied => {
+        ongoing = undefined;
+        const cancelled = controller.signal.aborted;
+        settled({ applied: applied && !cancelled, cancelled });
+      });
     },
     cancel(owner) {
       if (ongoing?.root === owner) ongoing?.controller.abort();
