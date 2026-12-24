@@ -428,4 +428,69 @@ describe('Nexacro training binding', () => {
       vi.useRealTimers();
     }
   });
+
+  it.each(['owner', 'other'] as const)('aborts a hidden form lookup only when its owner cancels (%s)', async sender => {
+    vi.useFakeTimers();
+    const { window, doc, root, frame, bind } = activeFrame();
+    try {
+      const popup = Object.assign(doc.createElement('div'), {
+        id: 'synthetic_NHRPFA007_01_form', getClientRects: root.getClientRects,
+      });
+      const name = 'Sample Institute';
+      const code = 'fixture-code';
+      let saved = '';
+      let query = '';
+      let notifyLoad!: (source: unknown, event: { reason: number; errorcode: number }) => void;
+      const dataset = {
+        addEventHandler(_event: string, handler: typeof notifyLoad) { notifyLoad = handler; },
+        removeEventHandler() {},
+        getRowCount: () => 1,
+        getColumn: (_row: number, column: string) => column === 'edcInsttNm' ? name : code,
+      };
+      const searched = vi.fn();
+      bind(root, 'edt_edcInsttNm', { get_value: () => saved });
+      bind(root, 'btn_edcInsttNm', { click: () => doc.body.append(popup) });
+      bind(popup, 'edt_edcInsttNm', { get_value: () => query, set_value: (value: string) => { query = value; } });
+      bind(popup, 'grd_list', { getBindDataset: () => dataset });
+      bind(popup, 'View_VM00023948_btn_0', { click: searched });
+      const [, nameCell] = [code, name].map((textContent, index) => {
+        const cell = Object.assign(doc.createElement('div'), {
+          id: `${popup.id}_div_url_grd_list_body_gridrow_0_cell_0_${index + 1}GridCellTextContainerElement`,
+          textContent,
+          getClientRects: root.getClientRects,
+          getBoundingClientRect: () => new window.DOMRect(0, 0, 100, 20),
+        });
+        popup.append(cell);
+        return cell;
+      });
+      const select = vi.fn(() => { saved = name; popup.remove(); });
+      nameCell.addEventListener('dblclick', select);
+      const other = doc.body.appendChild(doc.createElement('div'));
+      startTrainingMain(frame);
+      const reply = vi.fn((event: Event) => JSON.parse((event as CustomEvent<string>).detail));
+      root.addEventListener(responseEvent, reply);
+      const send = (target: HTMLElement, command: object) => target.dispatchEvent(new window.CustomEvent(requestEvent, {
+        bubbles: true, detail: JSON.stringify(command),
+      }));
+
+      send(root, { kind: 'lookup', field: 'institution', value: name });
+      await vi.advanceTimersByTimeAsync(200);
+      expect(searched).toHaveBeenCalledOnce();
+      root.style.visibility = 'hidden';
+      send(sender === 'owner' ? root : other, { kind: 'cancel' });
+      root.style.visibility = 'visible';
+      notifyLoad(dataset, { reason: 0, errorcode: 0 });
+      await vi.advanceTimersByTimeAsync(3000);
+
+      const cancelled = sender === 'owner';
+      expect(select).toHaveBeenCalledTimes(cancelled ? 0 : 1);
+      expect(reply).toHaveBeenCalledOnce();
+      expect(reply).toHaveLastReturnedWith({
+        kind: 'lookup', field: 'institution', applied: !cancelled, ...(cancelled ? { cancelled } : {}),
+      });
+    } finally {
+      window.close();
+      vi.useRealTimers();
+    }
+  });
 });

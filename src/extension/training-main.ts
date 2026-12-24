@@ -416,7 +416,7 @@ function selectClassification(root: HTMLElement, field: ClassificationField, val
 export function startTrainingMain(frame: Window): void {
   if (!isTrainingContext(frame)) return;
   observeTrainingUpload(frame);
-  let ongoing: AbortController | undefined;
+  let ongoing: { root: HTMLElement; controller: AbortController } | undefined;
   const doc = frame.document;
   const edited = new WeakMap<HTMLElement, Set<HTMLElement>>();
   const markEdited = (event: Event) => {
@@ -436,14 +436,15 @@ export function startTrainingMain(frame: Window): void {
   };
   for (const event of ['input', 'change', 'keydown']) doc.addEventListener(event, markEdited, true);
   doc.addEventListener(requestEvent, event => {
-    const root = getTrainingRoot(frame);
-    if (!root || event.target !== root) return;
     const command = decodeCommand((event as CustomEvent<unknown>).detail);
     if (!command) return;
     if (command.kind === 'cancel') {
-      ongoing?.abort();
+      // The panel also closes because its form was hidden, so the owner need not be visible.
+      if (ongoing?.root === event.target) ongoing?.controller.abort();
       return;
     }
+    const root = getTrainingRoot(frame);
+    if (!root || event.target !== root) return;
     const reply = (data: object) => root.dispatchEvent(new doc.defaultView!.CustomEvent(responseEvent, {
       detail: JSON.stringify(data),
     }));
@@ -457,7 +458,7 @@ export function startTrainingMain(frame: Window): void {
       reply({ kind: 'lookup', field: command.field, applied: false });
     } else {
       const controller = new AbortController();
-      ongoing = controller;
+      ongoing = { root, controller };
       const { field, value, search } = command;
       void applyTrainingLookup(frame, root, field, value, controller, search === true).catch(() => false).then(applied => {
         ongoing = undefined;
