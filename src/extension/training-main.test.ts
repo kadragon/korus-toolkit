@@ -1,6 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
-import { applyTrainingLookup, applyTrainingValues, startTrainingMain } from './training-main';
+import { createTrainingLookup } from './training-lookup';
+import { applyTrainingValues, startTrainingMain } from './training-main';
 import {
   attachmentDialog, decodeCommand, fieldSuffix, getTrainingRoot, requestEvent, responseEvent,
   uploadCompleteEvent, uploadFileKey, type FormField, type FormValues,
@@ -329,13 +330,13 @@ describe('Nexacro training binding', () => {
       const select = vi.fn(() => { saved = name; popup.remove(); });
       renderedName.addEventListener('dblclick', select);
 
-      const result = applyTrainingLookup(frame, root, 'institution', name, new AbortController());
+      const result = createTrainingLookup(frame).start(root, { field: 'institution', value: name });
       await vi.advanceTimersByTimeAsync(200);
       expect(select).not.toHaveBeenCalled();
       if (outcome === 'fresh') renderedCode.textContent = code;
       await vi.advanceTimersByTimeAsync(3000);
 
-      expect(await result).toBe(outcome === 'fresh');
+      expect(await result).toEqual({ applied: outcome === 'fresh', cancelled: false });
       expect(select).toHaveBeenCalledTimes(outcome === 'fresh' ? 1 : 0);
       expect(popup.isConnected).toBe(outcome !== 'fresh');
     } finally {
@@ -372,7 +373,8 @@ describe('Nexacro training binding', () => {
     generic.addEventListener('click', select);
     popup.append(generic);
 
-    expect(await applyTrainingLookup(frame, root, 'course', '가상 과정명', new AbortController())).toBe(true);
+    expect(await createTrainingLookup(frame).start(root, { field: 'course', value: '가상 과정명' }))
+      .toEqual({ applied: true, cancelled: false });
     expect(select).toHaveBeenCalledTimes(preselected ? 0 : 1);
     expect(set).toHaveBeenCalledExactlyOnceWith('가상 과정명');
     expect(confirm).toHaveBeenCalledOnce();
@@ -415,10 +417,10 @@ describe('Nexacro training binding', () => {
       const confirm = vi.fn(() => { saved = selected; popup.remove(); });
       bind(popup, 'View_VM00024467_btn_0', { click: confirm });
 
-      const result = applyTrainingLookup(frame, root, 'course', name, new AbortController(), true);
+      const result = createTrainingLookup(frame).start(root, { field: 'course', value: name, search: true });
       await vi.advanceTimersByTimeAsync(7000);
 
-      expect(await result).toBe(outcome === 'unique');
+      expect(await result).toEqual({ applied: outcome === 'unique', cancelled: false });
       expect(query).toBe(name);
       expect(direct).not.toHaveBeenCalled();
       expect(confirm).toHaveBeenCalledTimes(outcome === 'unique' ? 1 : 0);
@@ -528,6 +530,53 @@ describe('Nexacro training binding', () => {
       lookup(reopened);
       await vi.advanceTimersByTimeAsync(200);
       expect(searched).toHaveBeenCalledTimes(2);
+    } finally {
+      window.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses other commands while a lookup is pending and reports a manual interruption as cancelled', async () => {
+    vi.useFakeTimers();
+    const { window, doc, root, frame, bind } = activeFrame();
+    try {
+      const popup = Object.assign(doc.createElement('div'), {
+        id: 'synthetic_NHRPFA007_01_form', getClientRects: root.getClientRects,
+      });
+      const open = vi.fn(() => { doc.body.append(popup); });
+      bind(root, 'edt_edcInsttNm', { get_value: () => '' });
+      bind(root, 'btn_edcInsttNm', { click: open });
+      let method = '';
+      bind(root, 'cbo_edcFomCode', {
+        get_value: () => method, getInnerDataset: () => ({}), set_value: (code: string) => { method = code; },
+      }).getClientRects = root.getClientRects;
+      startTrainingMain(frame);
+      const replies: object[] = [];
+      root.addEventListener(responseEvent, event => replies.push(JSON.parse((event as CustomEvent<string>).detail)));
+      const send = (command: object) => root.dispatchEvent(new window.CustomEvent(requestEvent, {
+        bubbles: true, detail: JSON.stringify(command),
+      }));
+      const select = { kind: 'select', field: 'learningMethod', value: 'NHRF0049N00020' };
+      const listeners = vi.spyOn(doc, 'addEventListener');
+
+      send({ kind: 'lookup', field: 'institution', value: 'Sample Institute' });
+      const interrupt = listeners.mock.calls.find(([type]) => type === 'pointerdown')?.[1] as EventListener;
+      listeners.mockRestore();
+      popup.remove();
+      send({ kind: 'lookup', field: 'course', value: 'Sample Course' });
+      send(select);
+      expect(replies.splice(0)).toEqual([
+        { kind: 'lookup', field: 'course', applied: false }, { ...select, applied: false },
+      ]);
+      expect(open).toHaveBeenCalledOnce();
+
+      interrupt({ target: root, isTrusted: true } as unknown as Event);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(replies.splice(0)).toEqual([
+        { kind: 'lookup', field: 'institution', applied: false, cancelled: true },
+      ]);
+      send(select);
+      expect(replies).toEqual([{ ...select, applied: true }]);
     } finally {
       window.close();
       vi.useRealTimers();
