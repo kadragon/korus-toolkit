@@ -4,7 +4,7 @@ import {
 } from './training-form';
 
 const lookups = {
-  course: { field: 'edt_crsecNm', button: 'btn_crsecNm', col: 1 },
+  course: { field: 'edt_crsecNm', button: 'btn_crsecNm', search: 'View_VM00024466_btn_0', col: 1 },
   institution: { field: 'edt_edcInsttNm', button: 'btn_edcInsttNm', search: 'View_VM00023948_btn_0', col: 2, codeCol: 1 },
 } as const;
 const otherCourse = '기타교육과정';
@@ -28,9 +28,9 @@ async function waitFor<T>(read: () => T | undefined, active: () => boolean, time
 }
 
 async function search(
-  popup: HTMLElement, term: string, signal: AbortSignal,
+  popup: HTMLElement, field: LookupField, term: string, signal: AbortSignal,
 ): Promise<LookupDataset | undefined> {
-  const config = lookups.institution;
+  const config = lookups[field];
   const query = linkedControl(formControl(popup, config.field));
   const button = linkedControl(formControl(popup, config.search));
   const grid = linkedControl(formControl(popup, 'grd_list'));
@@ -71,6 +71,9 @@ async function search(
 
 const normalizeName = (value: string) => value.normalize('NFC').trim().replace(/\s+/gu, ' ');
 
+const resultCellId = (popup: HTMLElement, row: number, col: number) =>
+  `${popup.id}${gridRowSuffix}${row}_cell_${row}_${col}GridCellTextContainerElement`;
+
 function resultCells(popup: HTMLElement, field: LookupField): HTMLElement[] {
   const prefix = popup.id + gridRowSuffix;
   const suffix = `_${lookups[field].col}GridCellTextContainerElement`;
@@ -107,20 +110,41 @@ function institutionResultCell(
   const cells = resultCells(popup, 'institution');
   if (cells.length !== count) return undefined;
   const matches = cells.filter(cell => normalizeName(cell.textContent ?? '') === name);
-  const rowId = `${popup.id}${gridRowSuffix}${index}_cell_${index}`;
   const { col, codeCol } = lookups.institution;
-  if (matches.length !== 1 || matches[0].id !== `${rowId}_${col}GridCellTextContainerElement`) return undefined;
-  const codeCells = popup.querySelectorAll<HTMLElement>(`[id="${rowId}_${codeCol}GridCellTextContainerElement"]`);
+  if (matches.length !== 1 || matches[0].id !== resultCellId(popup, index, col)) return undefined;
+  const codeCells = popup.querySelectorAll<HTMLElement>(`[id="${resultCellId(popup, index, codeCol)}"]`);
   if (codeCells.length !== 1 || !isVisible(codeCells[0]) || codeCells[0].textContent?.trim() !== code) return undefined;
   return matches[0];
 }
 
-function readyInstitutionLookup(popup: HTMLElement): boolean {
-  const config = lookups.institution;
+function readyLookup(popup: HTMLElement, field: LookupField): boolean {
+  const config = lookups[field];
   const query = linkedControl(formControl(popup, config.field));
   const search = linkedControl(formControl(popup, config.search));
   const grid = linkedControl(formControl(popup, 'grd_list'));
   return !!query?.set_value && !!search?.click && !!grid?.getBindDataset?.();
+}
+
+/** Whether the popup still shows the results that `dataset` loaded for `term`. */
+function showsResults(popup: HTMLElement, field: LookupField, term: string, dataset: LookupDataset): boolean {
+  const query = linkedControl(formControl(popup, lookups[field].field));
+  const grid = linkedControl(formControl(popup, 'grd_list'));
+  return !!query && modelValue(query) === term && grid?.getBindDataset?.() === dataset;
+}
+
+/** Reads the loaded rows, because the painted cells can still show an earlier list. */
+function findCourseRow(popup: HTMLElement, dataset: LookupDataset, name: string): number | undefined {
+  const grid = linkedControl(formControl(popup, 'grd_list'));
+  if (typeof dataset.getRowCount !== 'function' || typeof grid?.getCellText !== 'function') return undefined;
+  const count = dataset.getRowCount();
+  let index: number | undefined;
+  for (let row = 0; row < count; row++) {
+    const text = grid.getCellText(row, lookups.course.col);
+    if (typeof text !== 'string' || normalizeName(text) !== name) continue;
+    if (index !== undefined) return undefined;
+    index = row;
+  }
+  return index;
 }
 
 function selectRow(cell: HTMLElement, double: boolean): void {
@@ -174,45 +198,45 @@ async function enterCourse(popup: HTMLElement, value: string, active: () => bool
   return true;
 }
 
-async function searchCourse(popup: HTMLElement, value: string, active: () => boolean): Promise<boolean> {
-  const ready = await waitFor(() => {
-    const query = linkedControl(formControl(popup, 'edt_crsecNm'));
-    const button = linkedControl(formControl(popup, 'View_VM00024466_btn_0'));
-    const confirm = linkedControl(formControl(popup, 'View_VM00024467_btn_0'));
-    return query?.set_value && button?.click && confirm?.click ? { query, button, confirm } : undefined;
+async function searchCourse(
+  popup: HTMLElement, value: string, active: () => boolean, signal: AbortSignal,
+): Promise<boolean> {
+  const confirm = await waitFor(() => {
+    const control = linkedControl(formControl(popup, 'View_VM00024467_btn_0'));
+    // The popup lists the generic course on opening. Searching earlier could take that load for the results.
+    const listed = resultCells(popup, 'course').some(cell => normalizeName(cell.textContent ?? '') === otherCourse);
+    return listed && readyLookup(popup, 'course') && control?.click ? control : undefined;
   }, active, 6000);
-  if (!ready || !active()) return false;
-  ready.query.set_value!(value);
-  if (modelValue(ready.query) !== value) return false;
-  ready.button.click!();
+  if (!confirm || !active()) return false;
+  const dataset = await search(popup, 'course', value, signal);
+  if (!dataset || !active()) return false;
   const name = normalizeName(value);
-  const match = () => {
-    const matches = resultCells(popup, 'course').filter(cell => normalizeName(cell.textContent ?? '') === name);
-    return matches.length === 1 ? matches[0] : undefined;
+  const expected = findCourseRow(popup, dataset, name);
+  if (expected === undefined) return false;
+  const resultActive = () => active() && showsResults(popup, 'course', value, dataset);
+  const readCell = () => {
+    if (findCourseRow(popup, dataset, name) !== expected) return undefined;
+    const id = resultCellId(popup, expected, lookups.course.col);
+    return resultCells(popup, 'course').find(cell => cell.id === id && normalizeName(cell.textContent ?? '') === name);
   };
-  const cell = await waitFor(match, active, 6000);
-  if (!cell || !active()) return false;
+  const cell = await waitFor(readCell, resultActive);
+  if (!cell || !resultActive()) return false;
   selectRow(cell, false);
-  if (!active() || match() !== cell) return false;
-  ready.confirm.click!();
+  if (!resultActive() || readCell() !== cell) return false;
+  confirm.click!();
   return true;
 }
 
 async function pickInstitution(
   popup: HTMLElement, value: string, active: () => boolean, signal: AbortSignal,
 ): Promise<boolean> {
-  if (!await waitFor(() => readyInstitutionLookup(popup) ? true : undefined, active, 6000)) return false;
-  const dataset = await search(popup, value, signal);
+  if (!await waitFor(() => readyLookup(popup, 'institution') ? true : undefined, active, 6000)) return false;
+  const dataset = await search(popup, 'institution', value, signal);
   if (!dataset || !active()) return false;
   const name = normalizeName(value);
   const expected = findInstitutionRow(dataset, name);
   if (!expected) return false;
-  const resultActive = () => {
-    if (!active()) return false;
-    const query = linkedControl(formControl(popup, lookups.institution.field));
-    const grid = linkedControl(formControl(popup, 'grd_list'));
-    return !!query && modelValue(query) === value && grid?.getBindDataset?.() === dataset;
-  };
+  const resultActive = () => active() && showsResults(popup, 'institution', value, dataset);
   // The bound dataset loads before Nexacro paints its result cells.
   const readCell = () => institutionResultCell(popup, name, expected);
   const cell = await waitFor(readCell, resultActive);
@@ -293,7 +317,7 @@ async function runLookup(
     if (!popup) return false;
     const popupActive = () => safe() && visibleLookup(doc, suffix) === popup;
     const chosen = field === 'institution' ? pickInstitution(popup, value, popupActive, controller.signal)
-      : searchable ? searchCourse(popup, value, popupActive) : enterCourse(popup, value, popupActive);
+      : searchable ? searchCourse(popup, value, popupActive, controller.signal) : enterCourse(popup, value, popupActive);
     if (!await chosen) return false;
     return (await waitFor(() => {
       const current = modelValue(parent!);

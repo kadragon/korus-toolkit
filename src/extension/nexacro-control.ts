@@ -16,6 +16,7 @@ export interface LinkedControl {
   get_value?(): unknown;
   click?(): void;
   getBindDataset?(): LookupDataset | undefined;
+  getCellText?(row: number, cell: number): unknown;
   getInnerDataset?(): unknown;
 }
 
