@@ -5,20 +5,18 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   findComposerBody,
   findFirstRecipientName,
-  findNewComposerBody,
   insertPhraseOnce,
   isComposerPage,
   isNewComposerPage,
   isReplyComposerPage,
   prefillComposer,
-  prefillNewComposer,
   RANK_PLACEHOLDER,
   RECIPIENT_PLACEHOLDER,
   REPLY_COMPOSER_PATH,
   resolvePhrase,
   type PageLocation,
 } from './korus-new-composer';
-import { observeComposer, observeNewComposer } from './content-script';
+import { observeComposer } from './content-script';
 import type { PhraseSettings, PhraseStore } from './settings-store';
 
 const matchingPage: PageLocation = {
@@ -91,15 +89,15 @@ describe('KORUS new composer contract', () => {
 
     expect(isNewComposerPage(matchingPage)).toBe(true);
     expect(isComposerPage(matchingPage)).toBe(true);
-    expect(findNewComposerBody(document, matchingPage)).toBe(body);
+    expect(findComposerBody(document, matchingPage)).toBe(body);
     expect(
-      findNewComposerBody(document, {
+      findComposerBody(document, {
         ...matchingPage,
         origin: 'https://example.test',
       }),
     ).toBeNull();
     expect(
-      findNewComposerBody(document, {
+      findComposerBody(document, {
         ...matchingPage,
         pathname: '/bms/wcm/recvList.do',
       }),
@@ -130,7 +128,7 @@ describe('KORUS new composer contract', () => {
     `;
     markVisible('td.pupup_title, [data-body]');
 
-    expect(findNewComposerBody(document, matchingPage)).toBe(
+    expect(findComposerBody(document, matchingPage)).toBe(
       document.querySelector<HTMLDivElement>('[data-body]'),
     );
   });
@@ -141,11 +139,11 @@ describe('KORUS new composer contract', () => {
     secondMarker.textContent = '메일쓰기';
     document.body.append(secondMarker);
     markVisible('h2');
-    expect(findNewComposerBody(document, matchingPage)).toBeNull();
+    expect(findComposerBody(document, matchingPage)).toBeNull();
 
     document.body.innerHTML = '<h2 data-marker>메일쓰기</h2><div class="note-editable" contenteditable="true"></div><div class="note-editable" contenteditable="true"></div>';
     markVisible('h2, .note-editable');
-    expect(findNewComposerBody(document, matchingPage)).toBeNull();
+    expect(findComposerBody(document, matchingPage)).toBeNull();
   });
 
   it('inserts text once and preserves existing markup', () => {
@@ -249,8 +247,8 @@ describe('KORUS new composer contract', () => {
     const body = installFixture('Existing text');
     const store = createStore('안녕하세요\n');
 
-    await expect(prefillNewComposer(store, document, matchingPage)).resolves.toBe(true);
-    await expect(prefillNewComposer(store, document, matchingPage)).resolves.toBe(false);
+    await expect(prefillComposer(store, document, matchingPage)).resolves.toBe(true);
+    await expect(prefillComposer(store, document, matchingPage)).resolves.toBe(false);
 
     expect(body.innerHTML).toBe('안녕하세요<br>Existing text');
     expect(store.load).toHaveBeenCalledTimes(1);
@@ -288,7 +286,7 @@ describe('KORUS new composer contract', () => {
       save: vi.fn(async () => undefined),
     };
 
-    await expect(prefillNewComposer(store, document, matchingPage)).resolves.toBe(false);
+    await expect(prefillComposer(store, document, matchingPage)).resolves.toBe(false);
     expect(body.textContent).toBe('Existing text');
   });
 
@@ -296,7 +294,7 @@ describe('KORUS new composer contract', () => {
     document.body.innerHTML = '<h2 data-marker>메일쓰기</h2>';
     markVisible('[data-marker]');
     const store = createStore('Delayed phrase');
-    const observer = observeNewComposer(store, document, matchingPage);
+    const observer = observeComposer(store, document, matchingPage);
     const body = document.createElement('div');
     body.className = 'note-editable';
     body.setAttribute('contenteditable', 'true');
@@ -319,7 +317,7 @@ describe('KORUS new composer contract', () => {
     `;
     markVisible('[data-marker]');
     const store = createStore('Delayed sibling phrase');
-    const observer = observeNewComposer(store, document, matchingPage);
+    const observer = observeComposer(store, document, matchingPage);
     const body = document.createElement('div');
     body.className = 'note-editable';
     body.setAttribute('contenteditable', 'true');
@@ -378,7 +376,7 @@ describe('KORUS new composer contract', () => {
   ])('fills the honorific for position %s after recipient metadata arrives', async (position, honorific) => {
     const body = installFixture('Existing text');
     const store = createRankStore(`안녕하세요. ${RANK_PLACEHOLDER}.`, '선생님');
-    const observer = observeNewComposer(store, document, matchingPage);
+    const observer = observeComposer(store, document, matchingPage);
 
     try {
       await new Promise((resolve) => setTimeout(resolve, 0));
