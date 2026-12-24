@@ -37,41 +37,43 @@ export function getExtensionApi(): ExtensionApi {
   return api;
 }
 
+// Extension storage reports a failure through runtime.lastError inside its callback. Reject with
+// the caller's message so the browser's detail never reaches a view or a log.
+function readItems(api: ExtensionApi, keys: string | string[], failure: string): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    api.storage.local.get(keys, (items) => {
+      if (api.runtime?.lastError) reject(new Error(failure));
+      else resolve(items);
+    });
+  });
+}
+
+function writeItems(api: ExtensionApi, items: Record<string, string>, failure: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    api.storage.local.set(items, () => {
+      if (api.runtime?.lastError) reject(new Error(failure));
+      else resolve();
+    });
+  });
+}
+
 export function createPhraseStore(api: ExtensionApi = getExtensionApi()): PhraseStore {
   return {
-    load: () =>
-      new Promise<PhraseSettings>((resolve, reject) => {
-        api.storage.local.get([PREFILL_PHRASE_KEY, PREFILL_PLACEHOLDER_KEY], (items) => {
-          if (api.runtime?.lastError) {
-            reject(new Error('Could not load the prefill phrase.'));
-            return;
-          }
-
-          const phrase = items[PREFILL_PHRASE_KEY];
-          const placeholder = items[PREFILL_PLACEHOLDER_KEY];
-          resolve({
-            phrase: typeof phrase === 'string' ? phrase : '',
-            placeholder: typeof placeholder === 'string' ? placeholder : '',
-          });
-        });
-      }),
-    save: (settings) =>
-      new Promise<void>((resolve, reject) => {
-        api.storage.local.set(
-          {
-            [PREFILL_PHRASE_KEY]: settings.phrase,
-            [PREFILL_PLACEHOLDER_KEY]: settings.placeholder,
-          },
-          () => {
-            if (api.runtime?.lastError) {
-              reject(new Error('Could not save the prefill phrase.'));
-              return;
-            }
-
-            resolve();
-          },
-        );
-      }),
+    load: async () => {
+      const items = await readItems(
+        api, [PREFILL_PHRASE_KEY, PREFILL_PLACEHOLDER_KEY], 'Could not load the prefill phrase.',
+      );
+      const phrase = items[PREFILL_PHRASE_KEY];
+      const placeholder = items[PREFILL_PLACEHOLDER_KEY];
+      return {
+        phrase: typeof phrase === 'string' ? phrase : '',
+        placeholder: typeof placeholder === 'string' ? placeholder : '',
+      };
+    },
+    save: (settings) => writeItems(api, {
+      [PREFILL_PHRASE_KEY]: settings.phrase,
+      [PREFILL_PLACEHOLDER_KEY]: settings.placeholder,
+    }, 'Could not save the prefill phrase.'),
   };
 }
 
@@ -81,25 +83,11 @@ export function isPhraseEnabled(phrase: string): boolean {
 
 export function createToolbarMenuStore(api: ExtensionApi = getExtensionApi()) {
   return {
-    load: () =>
-      new Promise<ReturnType<typeof resolveKorusMenu>>((resolve, reject) => {
-        api.storage.local.get(toolbarMenuKey, (items) => {
-          if (api.runtime?.lastError) {
-            reject(new Error('Could not load the toolbar menu.'));
-            return;
-          }
-          resolve(resolveKorusMenu(items[toolbarMenuKey]));
-        });
-      }),
+    load: async () => {
+      const items = await readItems(api, toolbarMenuKey, 'Could not load the toolbar menu.');
+      return resolveKorusMenu(items[toolbarMenuKey]);
+    },
     save: (id: string) =>
-      new Promise<void>((resolve, reject) => {
-        api.storage.local.set({ [toolbarMenuKey]: resolveKorusMenu(id).id }, () => {
-          if (api.runtime?.lastError) {
-            reject(new Error('Could not save the toolbar menu.'));
-            return;
-          }
-          resolve();
-        });
-      }),
+      writeItems(api, { [toolbarMenuKey]: resolveKorusMenu(id).id }, 'Could not save the toolbar menu.'),
   };
 }
