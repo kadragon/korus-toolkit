@@ -305,3 +305,23 @@ it('abandons a certificate still being read when its panel is hidden', async () 
   expect(doc.querySelector('section')).toBeNull();
   close();
 });
+
+it('clears the reading status when re-attaching aborts a read and nothing new is uploaded', async () => {
+  const { doc, read, trusted, upload, openDialog, settle, close } = openResultPanel(registered);
+  let finish!: (certificate: TrainingCertificate) => void;
+  read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const panel = await upload();
+  const status = panel.querySelector('.kt-summary-status')!;
+  expect(status.textContent).toBe('이수증을 읽는 중…');
+
+  trusted(doc, 'pointerdown', doc.getElementById(attachmentButtonId)!);
+  const dialog = openDialog();
+  await settle();
+  dialog.remove();
+  await settle();
+  finish(registered);
+  await settle();
+  expect([panel.isConnected, panel.hidden]).toEqual([true, false]);
+  expect(status.textContent).toBe('이수증 읽기를 중단했습니다. 이수증을 다시 업로드하세요.');
+  close();
+});

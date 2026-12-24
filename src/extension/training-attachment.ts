@@ -114,7 +114,11 @@ export function observeTrainingAttachment(
     const root = getTrainingRoot(frame);
     if (!root || !formControl(root, attachmentControlSuffix)?.contains(target) || attachmentDialog(doc)) return;
     if (armed?.root === root && !armed.dialog && Date.now() < armed.deadline) return;
-    parsing?.abort();
+    if (parsing) {
+      parsing.abort();
+      parsing = undefined;
+      panel?.setStatus('이수증 읽기를 중단했습니다. 이수증을 다시 업로드하세요.');
+    }
     panel?.cancelLookup();
     armed = { root, deadline: Date.now() + 8000, files: new Map(), completed: new Set() };
   };
