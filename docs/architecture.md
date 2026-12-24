@@ -30,6 +30,7 @@ extension entry points -> KORUS integration adapters -> feature logic
 - `src/extension/content-script.ts` is the content-script entry point; it coordinates the observed new-composer and reply-composer lifecycles.
 - `src/extension/korus-new-composer.ts` is the KORUS integration adapter for the observed composer page states, visible body selector, and text-safe insertion operation.
 - `src/extension/settings.ts` coordinates the options-page lifecycle; `settings-controller.ts` owns view-independent settings actions, and `settings-store.ts` owns the browser storage adapter.
+- `src/extension/training-attachment.ts` coordinates training form discovery, upload tracking, and PDF reading; `training-panel.ts` owns the result panel, its pending lookup, and its requests to the MAIN world script.
 - `src/extension/background.ts` handles toolbar clicks and opens the selected destination from `src/extension/korus-menus.ts`.
 - `src/extension/*.test.ts` contains sanitized extension-boundary tests.
 - `vite.config.ts` builds the settings module and the standalone classic extension scripts, including the background service worker.
