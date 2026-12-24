@@ -3,6 +3,8 @@
 The training dialog title explains that uploaded PDFs are analyzed automatically.
 The extension collects successful upload confirmations while the file dialog is open.
 After the dialog closes, it reads the single confirmed PDF locally and shows the result panel.
+A confirmation names a file only by name and size. When different selected files share both,
+the extension reads none of them and asks for a single PDF.
 It fills empty dates, durations, and explicitly
 labeled training content. One explicit duration defaults both time fields, while distinct
 actual and recognized durations are kept separate. It shows the extracted
@@ -37,8 +39,9 @@ A separate MAIN world script validates a narrow field protocol and updates the c
 Nexacro controls through their native setters. The institution lookup requires fresh search
 results and a unique exact match. Course entry uses the exact 기타교육과정 row and its native
 direct input, and sends no course search. When the certificate names an institution whose
-courses KORUS registers (국가공무원인재개발원), the course popup instead searches the course name,
-selects its unique exact row, and confirms. PDF text extraction joins a wrapped value that
+courses KORUS registers (국가공무원인재개발원), the course popup instead searches the course name
+once its opening list is shown, selects the unique exact row of the results loaded by that search,
+and confirms. PDF text extraction joins a wrapped value that
 straddles its vertically centered label. Automatic filling preserves existing values.
 An explicit classification click can replace an existing selection.
 Local tests use synthetic document and DOM data. Credential-backed browser

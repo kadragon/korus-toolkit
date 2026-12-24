@@ -414,7 +414,7 @@ describe('Nexacro training binding', () => {
     expect(saved).toBe('가상 과정명');
   });
 
-  it.each(['unique', 'missing'] as const)('searches a registered course and confirms its row (%s)', async outcome => {
+  it.each(['unique', 'missing', 'ambiguous'] as const)('judges a searched course only on its refreshed results (%s)', async outcome => {
     vi.useFakeTimers();
     const { window, doc, root, frame, bind } = activeFrame();
     try {
@@ -425,26 +425,41 @@ describe('Nexacro training binding', () => {
       let saved = '';
       let query = '';
       let selected = '';
+      let rows: string[] = [];
+      const handlers = new Set<(source: unknown, event: { reason: number; errorcode: number }) => void>();
+      const dataset = {
+        addEventHandler: (_event: string, handler: Parameters<typeof handlers.add>[0]) => { handlers.add(handler); },
+        removeEventHandler: (_event: string, handler: Parameters<typeof handlers.add>[0]) => { handlers.delete(handler); },
+        getRowCount: () => rows.length,
+      };
+      const paint = () => {
+        popup.querySelectorAll('[id*="_gridrow_"]').forEach(cell => cell.remove());
+        rows.forEach((text, index) => {
+          const cell = Object.assign(doc.createElement('div'), {
+            id: `${popup.id}_div_url_grd_list_body_gridrow_${index}_cell_${index}_1GridCellTextContainerElement`,
+            textContent: text,
+            getClientRects: root.getClientRects,
+            getBoundingClientRect: () => new window.DOMRect(0, 0, 100, 20),
+          });
+          cell.addEventListener('click', () => { selected = text; });
+          popup.append(cell);
+        });
+      };
+      // KORUS loads the results after the request, and the grid paints them after the load.
+      const load = (loaded: string[], delay: number) => setTimeout(() => {
+        rows = loaded;
+        handlers.forEach(handler => handler(dataset, { reason: 0, errorcode: 0 }));
+        setTimeout(paint, 100);
+      }, delay);
       bind(root, 'edt_crsecNm', { get_value: () => saved });
-      bind(root, 'btn_crsecNm', { click: () => doc.body.append(popup) });
+      bind(root, 'btn_crsecNm', { click: () => { doc.body.append(popup); load(['기타교육과정', name], 200); } });
       bind(popup, 'edt_crsecNm', { get_value: () => query, set_value: (value: string) => { query = value; } });
+      bind(popup, 'grd_list', { getBindDataset: () => dataset, getCellText: (row: number) => rows[row] });
       const direct = vi.fn();
       bind(popup, 'edt_inputCrsecNm', { set_value: direct }).append(doc.createElement('input'));
-      const row = (index: number, text: string) => {
-        const cell = Object.assign(doc.createElement('div'), {
-          id: `${popup.id}_div_url_grd_list_body_gridrow_${index}_cell_${index}_1GridCellTextContainerElement`,
-          textContent: text,
-          getClientRects: root.getClientRects,
-          getBoundingClientRect: () => new window.DOMRect(0, 0, 100, 20),
-        });
-        cell.addEventListener('click', () => { selected = text; });
-        popup.append(cell);
-      };
-      row(0, '기타교육과정');
-      bind(popup, 'View_VM00024466_btn_0', { click: () => {
-        popup.querySelectorAll('[id*="_gridrow_"]').forEach(cell => cell.remove());
-        if (outcome === 'unique') row(0, name);
-      } });
+      const refreshed = { unique: [name], missing: [], ambiguous: [name, name] }[outcome];
+      const search = vi.fn(() => { load(refreshed, 400); });
+      bind(popup, 'View_VM00024466_btn_0', { click: search });
       const confirm = vi.fn(() => { saved = selected; popup.remove(); });
       bind(popup, 'View_VM00024467_btn_0', { click: confirm });
 
@@ -452,6 +467,7 @@ describe('Nexacro training binding', () => {
       await vi.advanceTimersByTimeAsync(7000);
 
       expect(await result).toEqual({ applied: outcome === 'unique', cancelled: false });
+      expect(search).toHaveBeenCalledOnce();
       expect(query).toBe(name);
       expect(direct).not.toHaveBeenCalled();
       expect(confirm).toHaveBeenCalledTimes(outcome === 'unique' ? 1 : 0);
