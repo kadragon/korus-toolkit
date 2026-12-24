@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
+import { trainingMenu } from './korus-menus';
 import {
   createPhraseStore,
+  createToolbarMenuStore,
   isPhraseEnabled,
   PREFILL_PLACEHOLDER_KEY,
   PREFILL_PHRASE_KEY,
@@ -76,13 +78,16 @@ describe('phrase storage adapter', () => {
     ]);
   });
 
-  it('rejects browser storage errors with a non-sensitive message', async () => {
+  it.each([
+    ['load the prefill phrase', (api: ExtensionApi) => createPhraseStore(api).load()],
+    ['save the prefill phrase', (api: ExtensionApi) => createPhraseStore(api).save({ phrase: '', placeholder: '' })],
+    ['load the toolbar menu', (api: ExtensionApi) => createToolbarMenuStore(api).load()],
+    ['save the toolbar menu', (api: ExtensionApi) => createToolbarMenuStore(api).save(trainingMenu.id)],
+  ])('rejects a browser storage error with a non-sensitive message: could not %s', async (action, run) => {
     const fake = createFakeApi('synthetic phrase');
     fake.api.runtime = { lastError: { message: 'synthetic internal detail' } };
 
-    await expect(createPhraseStore(fake.api).load()).rejects.toThrow(
-      'Could not load the prefill phrase.',
-    );
+    await expect(run(fake.api)).rejects.toThrow(new Error(`Could not ${action}.`));
   });
 
   it('enables insertion only for a non-empty phrase', () => {

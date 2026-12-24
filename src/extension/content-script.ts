@@ -7,10 +7,6 @@ import {
 } from './korus-new-composer';
 import { createPhraseStore, type PhraseStore } from './settings-store';
 
-function findObservationTarget(pageDocument: Document): Node {
-  return pageDocument.body!;
-}
-
 export function observeComposer(
   store: PhraseStore,
   pageDocument: Document,
@@ -23,7 +19,7 @@ export function observeComposer(
   let observer: MutationObserver | undefined;
   let observedTarget: Node | undefined;
   const retargetObserver = (): void => {
-    const target = findObservationTarget(pageDocument);
+    const target = pageDocument.body;
     if (target === observedTarget) {
       return;
     }
@@ -54,14 +50,6 @@ export function observeComposer(
   retargetObserver();
   void attemptPrefill();
   return observer;
-}
-
-export function observeNewComposer(
-  store: PhraseStore,
-  pageDocument: Document,
-  pageLocation: PageLocation,
-): MutationObserver | undefined {
-  return observeComposer(store, pageDocument, pageLocation);
 }
 
 export function startContentScript(): void {

@@ -31,7 +31,7 @@ extension entry points -> KORUS integration adapters -> feature logic
 - `src/extension/korus-new-composer.ts` is the KORUS integration adapter for the observed composer page states, visible body selector, and text-safe insertion operation.
 - `src/extension/settings.ts` coordinates the options-page lifecycle; `settings-controller.ts` owns view-independent settings actions, and `settings-store.ts` owns the browser storage adapter.
 - `src/extension/training-attachment.ts` coordinates training form discovery, upload tracking, and PDF reading; `training-panel.ts` owns the result panel, its pending lookup, and its requests to the MAIN world script.
-- `src/extension/training-main.ts` is the MAIN world entry point; it validates requests, fills fields, and replies. `training-lookup.ts` drives the KORUS lookup popups and owns the pending lookup and its cancellation, and `nexacro-control.ts` reads values from Nexacro controls.
+- `src/extension/training-main.ts` is the MAIN world entry point; it validates requests and replies. `training-fields.ts` fills blank fields, selects classifications, and tracks which fields the user edited. `training-lookup.ts` drives the KORUS lookup popups and owns the pending lookup and its cancellation, and `nexacro-control.ts` reads values from Nexacro controls.
 - `src/extension/background.ts` handles toolbar clicks and opens the selected destination from `src/extension/korus-menus.ts`.
 - `src/extension/*.test.ts` contains sanitized extension-boundary tests.
 - `vite.config.ts` builds the settings module and the standalone classic extension scripts, including the background service worker.

@@ -1,7 +1,8 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
+import { createTrainingFields } from './training-fields';
 import { createTrainingLookup, type LookupOutcome, type LookupRequest } from './training-lookup';
-import { applyTrainingValues, startTrainingMain } from './training-main';
+import { startTrainingMain } from './training-main';
 import {
   attachmentDialog, decodeCommand, fieldSuffix, getTrainingRoot, requestEvent, responseEvent,
   uploadCompleteEvent, uploadFileKey, type FormField, type FormValues,
@@ -10,9 +11,7 @@ import {
 const trainingRootId = 'mainframe_FrameSet0_HRPFA1500101_NHRPFA013_01_form';
 
 function setup() {
-  const { window } = new JSDOM('<main></main>');
-  const root = window.document.querySelector('main')!;
-  root.id = trainingRootId;
+  const { window, root, frame } = activeFrame();
   const bound: FormValues = {};
   const wrappers = {} as Record<FormField, HTMLElement>;
   const controls = {} as Record<FormField, { set_value(value: string | number): void }>;
@@ -45,7 +44,16 @@ function setup() {
     wrappers[field] = wrapper;
     controls[field] = control;
   }
-  return { root, bound, wrappers, controls };
+  const listeners = vi.spyOn(frame.document, 'addEventListener');
+  // JSDOM only dispatches untrusted user events, so call the registered listeners directly.
+  const userEvent = (field: FormField, event: { type: string; key?: string; isTrusted: boolean }) => {
+    for (const [type, listener] of listeners.mock.calls) {
+      if (type === event.type) (listener as EventListener)({ ...event, target: wrappers[field].firstChild } as unknown as Event);
+    }
+  };
+  const fields = createTrainingFields(frame);
+  const fill = (values: FormValues) => fields.fill(root, values);
+  return { window, root, frame, bound, wrappers, controls, fill, userEvent };
 }
 
 function activeFrame(entry = 'https://knue.korus.ac.kr/poc/mi/IndxCtr/indx.do#cmd=menu&mId=HRPFA1500101') {
@@ -130,39 +138,59 @@ const distinct = { actualHours: 3, actualMinutes: 10, recognizedHours: 2, recogn
 
 describe('Nexacro training binding', () => {
   it('writes masked dates and separate durations through native binding despite automatic mirroring', () => {
-    const { root, bound } = setup();
+    const { bound, fill } = setup();
     const values = { ...distinct, begin: '20310203', end: '20310304' };
-    expect(applyTrainingValues(root, values)).toHaveLength(6);
+    expect(fill(values)).toHaveLength(6);
     expect(bound).toEqual(values);
   });
 
   it('recognizes current mirror values as applied when both requested durations agree', () => {
-    const { root, bound } = setup();
+    const { bound, fill } = setup();
     const values = { actualHours: 2, actualMinutes: 45, recognizedHours: 2, recognizedMinutes: 45 };
-    expect(applyTrainingValues(root, values)).toEqual(Object.keys(values));
+    expect(fill(values)).toEqual(Object.keys(values));
     expect(bound).toEqual(values);
   });
 
   it('preserves an existing recognition pair even when actual values are blank', () => {
-    const { root, bound, controls } = setup();
+    const { bound, controls, fill } = setup();
     controls.recognizedHours.set_value(1);
     controls.recognizedMinutes.set_value(20);
-    expect(applyTrainingValues(root, distinct)).toEqual([]);
+    expect(fill(distinct)).toEqual([]);
     expect(bound).toEqual({ recognizedHours: 1, recognizedMinutes: 20 });
   });
 
   it('preserves intentionally edited zero and a pending uncommitted DOM input', () => {
-    const { root, bound, wrappers } = setup();
+    const { bound, wrappers, fill, userEvent } = setup();
+    userEvent('recognizedHours', { type: 'keydown', key: '0', isTrusted: true });
     wrappers.actualMinutes.querySelector('input')!.value = '40';
-    expect(applyTrainingValues(root, distinct, new Set([wrappers.recognizedHours]))).toEqual([]);
+    expect(fill(distinct)).toEqual([]);
     expect(bound).toEqual({});
   });
 
+  it.each([
+    { user: 'types zero', event: { type: 'keydown', key: '0', isTrusted: true }, kept: true },
+    { user: 'changes the value', event: { type: 'change', isTrusted: true }, kept: true },
+    { user: 'tabs through', event: { type: 'keydown', key: 'Tab', isTrusted: true }, kept: false },
+    { user: 'is not the source', event: { type: 'input', isTrusted: false }, kept: false },
+  ])('fills around a field the user edited (user $user)', ({ event, kept }) => {
+    const { window, root, frame, bound, userEvent } = setup();
+    startTrainingMain(frame);
+    userEvent('recognizedHours', event);
+    const reply = vi.fn((response: Event) => JSON.parse((response as CustomEvent<string>).detail));
+    root.addEventListener(responseEvent, reply);
+    root.dispatchEvent(new window.CustomEvent(requestEvent, {
+      bubbles: true, detail: JSON.stringify({ kind: 'fill', values: { ...distinct, content: '가상' } }),
+    }));
+    expect(reply).toHaveBeenCalledOnce();
+    expect(reply).toHaveLastReturnedWith({ kind: 'fill', applied: kept ? ['content'] : [...Object.keys(distinct), 'content'] });
+    expect(bound).toEqual(kept ? { content: '가상' } : { ...distinct, content: '가상' });
+  });
+
   it('preserves dates and long content when they would overwrite or truncate a draft', () => {
-    const { root, bound, wrappers, controls } = setup();
+    const { bound, wrappers, controls, fill } = setup();
     controls.begin.set_value('20310101');
     wrappers.content.querySelector('input')!.maxLength = 4;
-    expect(applyTrainingValues(root, { begin: '20310203', end: '20310304', content: '가상실습교육' })).toEqual([]);
+    expect(fill({ begin: '20310203', end: '20310304', content: '가상실습교육' })).toEqual([]);
     expect(bound).toEqual({ begin: '20310101' });
   });
 

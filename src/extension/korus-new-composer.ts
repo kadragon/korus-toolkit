@@ -1,6 +1,6 @@
+import { KORUS_ORIGIN } from './korus-menus';
 import { isPhraseEnabled, type PhraseStore } from './settings-store';
 
-export const KORUS_ORIGIN = 'https://knue.korus.ac.kr';
 export const NEW_COMPOSER_PATH = '/bms/wcm/bizAddView.do';
 export const REPLY_COMPOSER_PATH = '/bms/wcm/bizAnswerView.do';
 export const RANK_PLACEHOLDER = '{{placeholder}}';
@@ -89,13 +89,6 @@ export function findComposerBody(
 
   const bodies = Array.from(pageDocument.querySelectorAll<HTMLDivElement>(BODY_SELECTOR)).filter(isVisible);
   return bodies.length === 1 ? bodies[0] : null;
-}
-
-export function findNewComposerBody(
-  pageDocument: Document,
-  pageLocation: PageLocation,
-): HTMLDivElement | null {
-  return findComposerBody(pageDocument, pageLocation);
 }
 
 function appendPhraseNodes(
@@ -243,12 +236,4 @@ export async function prefillComposer(
   }
 
   return insertPhraseOnce(body, resolvedPhrase);
-}
-
-export async function prefillNewComposer(
-  store: PhraseStore,
-  pageDocument: Document,
-  pageLocation: PageLocation,
-): Promise<boolean> {
-  return prefillComposer(store, pageDocument, pageLocation);
 }
