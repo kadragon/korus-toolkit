@@ -7,7 +7,6 @@ The repository currently uses a small GitHub issue queue/Sprint Contract cycle. 
 1. Write `docs/design/<feature>.md` only for a multi-session or architectural decision.
 2. Record observed KORUS behavior, security impact, scope, exclusions, and open decisions.
 3. File approved work as a GitHub issue labeled `task-queue`.
-4. Append the closed item to `CHANGELOG.md` under `## Unreleased` as `- [done] <title> (<YYYY-MM-DD>) → <path to design doc, or omit>`.
 
 ## `code`
 
