@@ -1,0 +1,307 @@
+import { empty, isBlank, linkedControl, modelValue, type LoadHandler, type LookupDataset } from './nexacro-control';
+import {
+  attachmentDialog, formControl, getTrainingRoot, hasTrainingDialog, isVisible, lookupSuffix, type LookupField,
+} from './training-form';
+
+const lookups = {
+  course: { field: 'edt_crsecNm', button: 'btn_crsecNm', col: 1 },
+  institution: { field: 'edt_edcInsttNm', button: 'btn_edcInsttNm', search: 'View_VM00023948_btn_0', col: 2, codeCol: 1 },
+} as const;
+const otherCourse = '기타교육과정';
+const gridRowSuffix = '_div_url_grd_list_body_gridrow_';
+
+function visibleLookup(document: Document, suffix: string): HTMLElement | undefined {
+  const roots = [...document.querySelectorAll<HTMLElement>(`[id$="${suffix}"]`)].filter(isVisible);
+  return roots.length === 1 ? roots[0] : undefined;
+}
+
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
+async function waitFor<T>(read: () => T | undefined, active: () => boolean, timeout = 2500): Promise<T | undefined> {
+  const deadline = Date.now() + timeout;
+  while (active() && Date.now() < deadline) {
+    const result = read();
+    if (result !== undefined) return result;
+    await pause(40);
+  }
+  return undefined;
+}
+
+async function search(
+  popup: HTMLElement, term: string, signal: AbortSignal,
+): Promise<LookupDataset | undefined> {
+  const config = lookups.institution;
+  const query = linkedControl(formControl(popup, config.field));
+  const button = linkedControl(formControl(popup, config.search));
+  const grid = linkedControl(formControl(popup, 'grd_list'));
+  const dataset = grid?.getBindDataset?.();
+  if (!query?.set_value || !button?.click || !grid || !dataset ||
+    typeof dataset.addEventHandler !== 'function' || typeof dataset.removeEventHandler !== 'function' ||
+    signal.aborted) return undefined;
+  return new Promise(resolve => {
+    let finished = false;
+    const timeout = setTimeout(() => finish(false), 8000);
+    const abort = () => finish(false);
+    const onLoad: LoadHandler = (_source, event) => {
+      if (event.reason === 0) finish(!signal.aborted && (event.errorcode ?? 0) >= 0);
+    };
+    function finish(ok: boolean): void {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', abort);
+      try {
+        dataset!.removeEventHandler('onload', onLoad, grid!);
+        resolve(ok ? dataset : undefined);
+      } catch {
+        resolve(undefined);
+      }
+    }
+    try {
+      dataset.addEventHandler('onload', onLoad, grid);
+      signal.addEventListener('abort', abort, { once: true });
+      query.set_value!(term);
+      if (modelValue(query) !== term || signal.aborted) finish(false);
+      else button.click!();
+    } catch {
+      finish(false);
+    }
+  });
+}
+
+const normalizeName = (value: string) => value.normalize('NFC').trim().replace(/\s+/gu, ' ');
+
+function resultCells(popup: HTMLElement, field: LookupField): HTMLElement[] {
+  const prefix = popup.id + gridRowSuffix;
+  const suffix = `_${lookups[field].col}GridCellTextContainerElement`;
+  return [...popup.querySelectorAll<HTMLElement>(`[id^="${prefix}"][id$="${suffix}"]`)].filter(isVisible);
+}
+
+interface InstitutionRow {
+  count: number;
+  index: number;
+  code: string;
+}
+
+function findInstitutionRow(dataset: LookupDataset, name: string): InstitutionRow | undefined {
+  if (typeof dataset.getRowCount !== 'function' || typeof dataset.getColumn !== 'function') return undefined;
+  const count = dataset.getRowCount();
+  if (!Number.isSafeInteger(count) || count < 1) return undefined;
+  let index = -1;
+  for (let row = 0; row < count; row++) {
+    const value = dataset.getColumn(row, 'edcInsttNm');
+    if (typeof value !== 'string' || normalizeName(value) !== name) continue;
+    if (index !== -1) return undefined;
+    index = row;
+  }
+  if (index === -1) return undefined;
+  const value = dataset.getColumn(index, 'edcInsttCode');
+  const code = typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value))
+    ? String(value).trim() : '';
+  return code ? { count, index, code } : undefined;
+}
+
+function institutionResultCell(
+  popup: HTMLElement, name: string, { count, index, code }: InstitutionRow,
+): HTMLElement | undefined {
+  const cells = resultCells(popup, 'institution');
+  if (cells.length !== count) return undefined;
+  const matches = cells.filter(cell => normalizeName(cell.textContent ?? '') === name);
+  const rowId = `${popup.id}${gridRowSuffix}${index}_cell_${index}`;
+  const { col, codeCol } = lookups.institution;
+  if (matches.length !== 1 || matches[0].id !== `${rowId}_${col}GridCellTextContainerElement`) return undefined;
+  const codeCells = popup.querySelectorAll<HTMLElement>(`[id="${rowId}_${codeCol}GridCellTextContainerElement"]`);
+  if (codeCells.length !== 1 || !isVisible(codeCells[0]) || codeCells[0].textContent?.trim() !== code) return undefined;
+  return matches[0];
+}
+
+function readyInstitutionLookup(popup: HTMLElement): boolean {
+  const config = lookups.institution;
+  const query = linkedControl(formControl(popup, config.field));
+  const search = linkedControl(formControl(popup, config.search));
+  const grid = linkedControl(formControl(popup, 'grd_list'));
+  return !!query?.set_value && !!search?.click && !!grid?.getBindDataset?.();
+}
+
+function selectRow(cell: HTMLElement, double: boolean): void {
+  const target = cell.firstElementChild ?? cell;
+  const view = cell.ownerDocument.defaultView!;
+  const rect = target.getBoundingClientRect();
+  const clientX = rect.left + rect.width / 2;
+  const clientY = rect.top + rect.height / 2;
+  if (!rect.width || !rect.height) return;
+  const base = { bubbles: true, cancelable: true, view, clientX, clientY, button: 0 };
+  for (let detail = 1; detail <= (double ? 2 : 1) && target.isConnected; detail++) {
+    const down = { ...base, detail, buttons: 1 };
+    const up = { ...base, detail, buttons: 0 };
+    target.dispatchEvent(new view.PointerEvent('pointerdown', { ...down, pointerType: 'mouse', pointerId: 1 }));
+    target.dispatchEvent(new view.MouseEvent('mousedown', down));
+    target.dispatchEvent(new view.PointerEvent('pointerup', { ...up, pointerType: 'mouse', pointerId: 1 }));
+    target.dispatchEvent(new view.MouseEvent('mouseup', up));
+    target.dispatchEvent(new view.MouseEvent('click', up));
+  }
+  if (double && target.isConnected) target.dispatchEvent(new view.MouseEvent('dblclick', { ...base, detail: 2 }));
+}
+
+async function enterCourse(popup: HTMLElement, value: string, active: () => boolean): Promise<boolean> {
+  function directInput() {
+    const wrapper = formControl(popup, 'edt_inputCrsecNm');
+    const input = wrapper?.querySelector('input');
+    return input ? { input, control: linkedControl(wrapper) } : undefined;
+  }
+  const generic = await waitFor(() => {
+    if (!directInput()) return undefined;
+    const matches = resultCells(popup, 'course').filter(cell => normalizeName(cell.textContent ?? '') === otherCourse);
+    return matches.length === 1 ? matches[0] : undefined;
+  }, active, 6000);
+  if (!generic || !active()) return false;
+
+  const direct = directInput();
+  if (!direct) return false;
+  if (direct.input.disabled || direct.input.readOnly || direct.control?.enable === false) selectRow(generic, false);
+
+  const ready = await waitFor(() => {
+    const direct = directInput();
+    const confirm = linkedControl(formControl(popup, 'View_VM00024467_btn_0'));
+    if (!direct || direct.input.disabled || direct.input.readOnly || direct.control?.enable === false ||
+      !direct.control?.set_value || !confirm?.click) return undefined;
+    return { input: direct.input, control: direct.control, confirm };
+  }, active);
+  if (!ready || !active() || !empty(ready.input.value) || !empty(modelValue(ready.control))) return false;
+  ready.control.set_value!(value);
+  if (modelValue(ready.control) !== value || !active()) return false;
+  ready.confirm.click!();
+  return true;
+}
+
+async function searchCourse(popup: HTMLElement, value: string, active: () => boolean): Promise<boolean> {
+  const ready = await waitFor(() => {
+    const query = linkedControl(formControl(popup, 'edt_crsecNm'));
+    const button = linkedControl(formControl(popup, 'View_VM00024466_btn_0'));
+    const confirm = linkedControl(formControl(popup, 'View_VM00024467_btn_0'));
+    return query?.set_value && button?.click && confirm?.click ? { query, button, confirm } : undefined;
+  }, active, 6000);
+  if (!ready || !active()) return false;
+  ready.query.set_value!(value);
+  if (modelValue(ready.query) !== value) return false;
+  ready.button.click!();
+  const name = normalizeName(value);
+  const match = () => {
+    const matches = resultCells(popup, 'course').filter(cell => normalizeName(cell.textContent ?? '') === name);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  const cell = await waitFor(match, active, 6000);
+  if (!cell || !active()) return false;
+  selectRow(cell, false);
+  if (!active() || match() !== cell) return false;
+  ready.confirm.click!();
+  return true;
+}
+
+async function pickInstitution(
+  popup: HTMLElement, value: string, active: () => boolean, signal: AbortSignal,
+): Promise<boolean> {
+  if (!await waitFor(() => readyInstitutionLookup(popup) ? true : undefined, active, 6000)) return false;
+  const dataset = await search(popup, value, signal);
+  if (!dataset || !active()) return false;
+  const name = normalizeName(value);
+  const expected = findInstitutionRow(dataset, name);
+  if (!expected) return false;
+  const resultActive = () => {
+    if (!active()) return false;
+    const query = linkedControl(formControl(popup, lookups.institution.field));
+    const grid = linkedControl(formControl(popup, 'grd_list'));
+    return !!query && modelValue(query) === value && grid?.getBindDataset?.() === dataset;
+  };
+  // The bound dataset loads before Nexacro paints its result cells.
+  const readCell = () => institutionResultCell(popup, name, expected);
+  const cell = await waitFor(readCell, resultActive);
+  if (!cell || !resultActive()) return false;
+  const current = findInstitutionRow(dataset, name);
+  if (current?.index !== expected.index || current.count !== expected.count || current.code !== expected.code ||
+    readCell() !== cell) return false;
+  selectRow(cell, true);
+  return true;
+}
+
+export interface LookupRequest {
+  field: LookupField;
+  value: string;
+  /** Finds the course by name instead of entering it under the generic course row. */
+  search?: boolean;
+}
+
+export interface LookupOutcome {
+  applied: boolean;
+  /** The owner cancelled, the user took over, or the form left the page. */
+  cancelled: boolean;
+}
+
+export interface TrainingLookup {
+  /** One lookup runs at a time. Check this before `start`. */
+  readonly pending: boolean;
+  /** Drives the KORUS popup until the form holds the value. `settled` runs in the same turn that ends `pending`. */
+  start(root: HTMLElement, request: LookupRequest, settled: (outcome: LookupOutcome) => void): void;
+  /** Stops the pending lookup when `owner` is the form that started it, visible or not. */
+  cancel(owner: EventTarget | null): void;
+}
+
+export function createTrainingLookup(frame: Window): TrainingLookup {
+  let ongoing: { root: HTMLElement; controller: AbortController } | undefined;
+  return {
+    get pending() { return !!ongoing; },
+    start(root, request, settled) {
+      const controller = new AbortController();
+      ongoing = { root, controller };
+      void runLookup(frame, root, request, controller).catch(() => false).then(applied => {
+        ongoing = undefined;
+        const cancelled = controller.signal.aborted;
+        settled({ applied: applied && !cancelled, cancelled });
+      });
+    },
+    cancel(owner) {
+      if (ongoing?.root === owner) ongoing?.controller.abort();
+    },
+  };
+}
+
+async function runLookup(
+  frame: Window, root: HTMLElement, { field, value, search: searchable }: LookupRequest, controller: AbortController,
+): Promise<boolean> {
+  const doc = root.ownerDocument;
+  const config = lookups[field];
+  const suffix = lookupSuffix[field];
+  const wrapper = formControl(root, config.field);
+  const parent = linkedControl(wrapper);
+  const trigger = linkedControl(formControl(root, config.button));
+  const active = () => !controller.signal.aborted && getTrainingRoot(frame) === root;
+  const safe = () => active() && !!wrapper && !!parent && isBlank(wrapper, parent) && !attachmentDialog(doc);
+  if (!safe() || !trigger?.click || hasTrainingDialog(doc)) return false;
+
+  let popup: HTMLElement | undefined;
+  const manualInteraction = (event: Event) => {
+    const target = event.target as Node | null;
+    if (event.isTrusted && target && (popup?.contains(target) || root.contains(target))) controller.abort();
+  };
+  const manualEvents = ['pointerdown', 'keydown', 'input'];
+  for (const event of manualEvents) doc.addEventListener(event, manualInteraction, true);
+  // A cancel request sent to a removed form never reaches the document listener.
+  const removalCheck = setInterval(() => { if (!root.isConnected) controller.abort(); }, 40);
+  try {
+    trigger.click();
+    popup = await waitFor(() => visibleLookup(doc, suffix), safe);
+    if (!popup) return false;
+    const popupActive = () => safe() && visibleLookup(doc, suffix) === popup;
+    const chosen = field === 'institution' ? pickInstitution(popup, value, popupActive, controller.signal)
+      : searchable ? searchCourse(popup, value, popupActive) : enterCourse(popup, value, popupActive);
+    if (!await chosen) return false;
+    return (await waitFor(() => {
+      const current = modelValue(parent!);
+      return !visibleLookup(doc, suffix) && typeof current === 'string' &&
+        normalizeName(current) === normalizeName(value) ? true : undefined;
+    }, active)) === true;
+  } finally {
+    clearInterval(removalCheck);
+    for (const event of manualEvents) doc.removeEventListener(event, manualInteraction, true);
+  }
+}

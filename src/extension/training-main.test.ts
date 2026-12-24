@@ -1,6 +1,7 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it, vi } from 'vitest';
-import { applyTrainingLookup, applyTrainingValues, startTrainingMain } from './training-main';
+import { createTrainingLookup, type LookupOutcome, type LookupRequest } from './training-lookup';
+import { applyTrainingValues, startTrainingMain } from './training-main';
 import {
   attachmentDialog, decodeCommand, fieldSuffix, getTrainingRoot, requestEvent, responseEvent,
   uploadCompleteEvent, uploadFileKey, type FormField, type FormValues,
@@ -68,6 +69,9 @@ function activeFrame(entry = 'https://knue.korus.ac.kr/poc/mi/IndxCtr/indx.do#cm
   }
   return { window, doc, root, frame, bind };
 }
+
+const runLookup = (frame: Window, root: HTMLElement, request: LookupRequest) =>
+  new Promise<LookupOutcome>(settled => createTrainingLookup(frame).start(root, request, settled));
 
 describe('training form detection', () => {
   const opaqueMenuEntries = [
@@ -329,13 +333,13 @@ describe('Nexacro training binding', () => {
       const select = vi.fn(() => { saved = name; popup.remove(); });
       renderedName.addEventListener('dblclick', select);
 
-      const result = applyTrainingLookup(frame, root, 'institution', name, new AbortController());
+      const result = runLookup(frame, root, { field: 'institution', value: name });
       await vi.advanceTimersByTimeAsync(200);
       expect(select).not.toHaveBeenCalled();
       if (outcome === 'fresh') renderedCode.textContent = code;
       await vi.advanceTimersByTimeAsync(3000);
 
-      expect(await result).toBe(outcome === 'fresh');
+      expect(await result).toEqual({ applied: outcome === 'fresh', cancelled: false });
       expect(select).toHaveBeenCalledTimes(outcome === 'fresh' ? 1 : 0);
       expect(popup.isConnected).toBe(outcome !== 'fresh');
     } finally {
@@ -372,7 +376,8 @@ describe('Nexacro training binding', () => {
     generic.addEventListener('click', select);
     popup.append(generic);
 
-    expect(await applyTrainingLookup(frame, root, 'course', '가상 과정명', new AbortController())).toBe(true);
+    expect(await runLookup(frame, root, { field: 'course', value: '가상 과정명' }))
+      .toEqual({ applied: true, cancelled: false });
     expect(select).toHaveBeenCalledTimes(preselected ? 0 : 1);
     expect(set).toHaveBeenCalledExactlyOnceWith('가상 과정명');
     expect(confirm).toHaveBeenCalledOnce();
@@ -415,10 +420,10 @@ describe('Nexacro training binding', () => {
       const confirm = vi.fn(() => { saved = selected; popup.remove(); });
       bind(popup, 'View_VM00024467_btn_0', { click: confirm });
 
-      const result = applyTrainingLookup(frame, root, 'course', name, new AbortController(), true);
+      const result = runLookup(frame, root, { field: 'course', value: name, search: true });
       await vi.advanceTimersByTimeAsync(7000);
 
-      expect(await result).toBe(outcome === 'unique');
+      expect(await result).toEqual({ applied: outcome === 'unique', cancelled: false });
       expect(query).toBe(name);
       expect(direct).not.toHaveBeenCalled();
       expect(confirm).toHaveBeenCalledTimes(outcome === 'unique' ? 1 : 0);
@@ -532,5 +537,76 @@ describe('Nexacro training binding', () => {
       window.close();
       vi.useRealTimers();
     }
+  });
+
+  it('refuses other commands while a lookup is pending and reports a manual interruption as cancelled', async () => {
+    vi.useFakeTimers();
+    const { window, doc, root, frame, bind } = activeFrame();
+    try {
+      const popup = Object.assign(doc.createElement('div'), {
+        id: 'synthetic_NHRPFA007_01_form', getClientRects: root.getClientRects,
+      });
+      const open = vi.fn(() => { doc.body.append(popup); });
+      bind(root, 'edt_edcInsttNm', { get_value: () => '' });
+      bind(root, 'btn_edcInsttNm', { click: open });
+      let method = '';
+      bind(root, 'cbo_edcFomCode', {
+        get_value: () => method, getInnerDataset: () => ({}), set_value: (code: string) => { method = code; },
+      }).getClientRects = root.getClientRects;
+      startTrainingMain(frame);
+      const replies: object[] = [];
+      root.addEventListener(responseEvent, event => replies.push(JSON.parse((event as CustomEvent<string>).detail)));
+      const send = (command: object) => root.dispatchEvent(new window.CustomEvent(requestEvent, {
+        bubbles: true, detail: JSON.stringify(command),
+      }));
+      const select = { kind: 'select', field: 'learningMethod', value: 'NHRF0049N00020' };
+      const listeners = vi.spyOn(doc, 'addEventListener');
+
+      send({ kind: 'lookup', field: 'institution', value: 'Sample Institute' });
+      const interrupt = listeners.mock.calls.find(([type]) => type === 'pointerdown')?.[1] as EventListener;
+      listeners.mockRestore();
+      popup.remove();
+      send({ kind: 'lookup', field: 'course', value: 'Sample Course' });
+      send(select);
+      expect(replies.splice(0)).toEqual([
+        { kind: 'lookup', field: 'course', applied: false }, { ...select, applied: false },
+      ]);
+      expect(open).toHaveBeenCalledOnce();
+
+      interrupt({ target: root, isTrusted: true } as unknown as Event);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(replies.splice(0)).toEqual([
+        { kind: 'lookup', field: 'institution', applied: false, cancelled: true },
+      ]);
+      send(select);
+      expect(replies).toEqual([{ ...select, applied: true }]);
+    } finally {
+      window.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it('answers a finished lookup before accepting the next command', async () => {
+    const { window, root, frame, bind } = activeFrame();
+    let method = '';
+    bind(root, 'cbo_edcFomCode', {
+      get_value: () => method, getInnerDataset: () => ({}), set_value: (code: string) => { method = code; },
+    }).getClientRects = root.getClientRects;
+    startTrainingMain(frame);
+    const replies: { kind: string; applied: boolean }[] = [];
+    root.addEventListener(responseEvent, event => replies.push(JSON.parse((event as CustomEvent<string>).detail)));
+    const send = (command: object) => root.dispatchEvent(new window.CustomEvent(requestEvent, {
+      bubbles: true, detail: JSON.stringify(command),
+    }));
+
+    send({ kind: 'lookup', field: 'institution', value: 'Sample Institute' });
+    for (let turn = 0; turn < 20; turn++) {
+      send({ kind: 'select', field: 'learningMethod', value: 'NHRF0049N00020' });
+      await Promise.resolve();
+    }
+    const answered = replies.findIndex(({ kind }) => kind === 'lookup');
+    expect(answered).toBeGreaterThan(0);
+    expect(replies.findIndex(({ kind, applied }) => kind === 'select' && applied)).toBeGreaterThan(answered);
+    window.close();
   });
 });
