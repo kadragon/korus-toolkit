@@ -75,7 +75,52 @@ function activeFrame(entry = 'https://knue.korus.ac.kr/poc/mi/IndxCtr/indx.do#cm
     parent.append(wrapper);
     return wrapper;
   }
-  return { window, doc, root, frame, bind };
+  const lookupPopup = (id: string) => Object.assign(doc.createElement('div'), { id, getClientRects: root.getClientRects });
+  function gridCell(popup: HTMLElement, row: number, column: number, textContent: string) {
+    const cell = Object.assign(doc.createElement('div'), {
+      id: `${popup.id}_div_url_grd_list_body_gridrow_${row}_cell_${row}_${column}GridCellTextContainerElement`,
+      textContent,
+      getClientRects: root.getClientRects,
+      getBoundingClientRect: () => new window.DOMRect(0, 0, 100, 20),
+    });
+    popup.append(cell);
+    return cell;
+  }
+  return { window, doc, root, frame, bind, lookupPopup, gridCell };
+}
+
+/** The KORUS institution popup. Each test decides when its search loads `rows` and which cells are painted. */
+function institutionPopup(
+  { doc, bind, lookupPopup, gridCell }: ReturnType<typeof activeFrame>,
+  rows = [{ edcInsttNm: 'Sample Institute', edcInsttCode: 'fixture-code' }],
+) {
+  const popup = lookupPopup('synthetic_NHRPFA007_01_form');
+  let saved = '';
+  let query = '';
+  let notifyLoad!: (source: unknown, event: { reason: number; errorcode: number }) => void;
+  const open = vi.fn(() => { doc.body.append(popup); });
+  const searched = vi.fn();
+  const removeEventHandler = vi.fn();
+  const dataset = {
+    addEventHandler(_event: string, handler: typeof notifyLoad) { notifyLoad = handler; },
+    removeEventHandler,
+    getRowCount: () => rows.length,
+    getColumn: (row: number, column: keyof typeof rows[number]) => rows[row][column],
+  };
+  bind(popup, 'edt_edcInsttNm', { get_value: () => query, set_value: (value: string) => { query = value; } });
+  bind(popup, 'grd_list', { getBindDataset: () => dataset });
+  bind(popup, 'View_VM00023948_btn_0', { click: searched });
+  return {
+    popup, open, searched, removeEventHandler,
+    connect(form: HTMLElement) {
+      bind(form, 'edt_edcInsttNm', { get_value: () => saved });
+      bind(form, 'btn_edcInsttNm', { click: open });
+    },
+    load: () => notifyLoad(dataset, { reason: 0, errorcode: 0 }),
+    cell: (row: number, column: number, text: string) => gridCell(popup, row, column, text),
+    /** Takes the row the way KORUS does after a double click. */
+    accept: vi.fn(() => { saved = rows[0].edcInsttNm; popup.remove(); }),
+  };
 }
 
 const runLookup = (frame: Window, root: HTMLElement, request: LookupRequest) =>
@@ -319,46 +364,22 @@ describe('Nexacro training binding', () => {
 
   it.each(['fresh', 'stale', 'ambiguous', 'reloaded'] as const)('selects only a unique fresh institution row (%s)', async outcome => {
     vi.useFakeTimers();
-    const { window, doc, root, frame, bind } = activeFrame();
+    const page = activeFrame();
+    const { window, root, frame } = page;
     try {
-      const popup = Object.assign(doc.createElement('div'), {
-        id: 'synthetic_NHRPFA007_01_form', getClientRects: root.getClientRects,
-      });
       const name = 'Sample Institute';
       const code = 'fixture-new';
-      let saved = '';
-      let query = '';
       const rows = [{ edcInsttNm: name, edcInsttCode: code }];
       if (outcome === 'ambiguous') rows.push({ edcInsttNm: name, edcInsttCode: 'fixture-other' });
-      let notifyLoad: (source: unknown, event: { reason: number; errorcode: number }) => void;
-      const dataset = {
-        addEventHandler(_event: string, handler: typeof notifyLoad) { notifyLoad = handler; },
-        removeEventHandler() {},
-        getRowCount: () => rows.length,
-        getColumn: (row: number, column: keyof typeof rows[number]) => rows[row][column],
-      };
-      bind(root, 'edt_edcInsttNm', { get_value: () => saved });
-      bind(root, 'btn_edcInsttNm', { click: () => doc.body.append(popup) });
-      bind(popup, 'edt_edcInsttNm', { get_value: () => query, set_value: (value: string) => { query = value; } });
-      bind(popup, 'grd_list', { getBindDataset: () => dataset });
-      bind(popup, 'View_VM00023948_btn_0', { click: () => notifyLoad(dataset, { reason: 0, errorcode: 0 }) });
-      function cell(row: number, column: number, value: string) {
-        const element = Object.assign(doc.createElement('div'), {
-          id: `${popup.id}_div_url_grd_list_body_gridrow_${row}_cell_${row}_${column}GridCellTextContainerElement`,
-          textContent: value,
-          getClientRects: root.getClientRects,
-          getBoundingClientRect: () => new window.DOMRect(0, 0, 100, 20),
-        });
-        popup.append(element);
-        return element;
-      }
+      const { popup, connect, searched, load, cell, accept: select } = institutionPopup(page, rows);
+      connect(root);
+      searched.mockImplementation(load);
       const renderedCode = cell(0, 1, outcome === 'ambiguous' ? code : 'fixture-old');
       const renderedName = cell(0, 2, name);
       if (outcome === 'ambiguous') {
         cell(1, 1, 'fixture-other');
         cell(1, 2, 'Earlier result');
       }
-      const select = vi.fn(() => { saved = name; popup.remove(); });
       renderedName.addEventListener('dblclick', select);
 
       const result = runLookup(frame, root, { field: 'institution', value: name });
@@ -378,11 +399,9 @@ describe('Nexacro training binding', () => {
     }
   });
 
-  it.each([true, false])('enters a course directly without search (generic row preselected: %s)', async preselected => {
-    const { window, doc, root, frame, bind } = activeFrame();
-    const popup = Object.assign(doc.createElement('div'), {
-      id: 'synthetic_NHRHFA005_01_form', getClientRects: root.getClientRects,
-    });
+  it.each(['nothing', 'disabled', 'readOnly', 'control'] as const)('enters a course directly without search (locked by %s)', async lock => {
+    const { doc, root, frame, bind, lookupPopup, gridCell } = activeFrame();
+    const popup = lookupPopup('synthetic_NHRHFA005_01_form');
     let saved = '';
     bind(root, 'edt_crsecNm', { get_value: () => saved });
     bind(root, 'btn_crsecNm', { click: () => doc.body.append(popup) });
@@ -391,24 +410,21 @@ describe('Nexacro training binding', () => {
     bind(popup, 'View_VM00024466_btn_0', { click: search });
     bind(popup, 'edt_crsecNm', { set_value: query });
     const direct = doc.createElement('input');
-    direct.disabled = !preselected;
     const set = vi.fn((value: string) => { direct.value = value; });
-    bind(popup, 'edt_inputCrsecNm', { get_value: () => direct.value, set_value: set }).append(direct);
+    const control = { enable: lock !== 'control', get_value: () => direct.value, set_value: set };
+    if (lock === 'disabled' || lock === 'readOnly') direct[lock] = true;
+    bind(popup, 'edt_inputCrsecNm', control).append(direct);
     const confirm = vi.fn(() => { saved = direct.value; popup.remove(); });
     bind(popup, 'View_VM00024467_btn_0', { click: confirm });
-    const generic = Object.assign(doc.createElement('div'), {
-      id: `${popup.id}_div_url_grd_list_body_gridrow_0_1GridCellTextContainerElement`,
-      textContent: '기타교육과정',
-      getClientRects: root.getClientRects,
-      getBoundingClientRect: () => new window.DOMRect(0, 0, 100, 20),
+    const select = vi.fn(() => {
+      direct.disabled = direct.readOnly = false;
+      control.enable = true;
     });
-    const select = vi.fn(() => { direct.disabled = false; });
-    generic.addEventListener('click', select);
-    popup.append(generic);
+    gridCell(popup, 0, 1, '기타교육과정').addEventListener('click', select);
 
     expect(await runLookup(frame, root, { field: 'course', value: '가상 과정명' }))
       .toEqual({ applied: true, cancelled: false });
-    expect(select).toHaveBeenCalledTimes(preselected ? 0 : 1);
+    expect(select).toHaveBeenCalledTimes(lock === 'nothing' ? 0 : 1);
     expect(set).toHaveBeenCalledExactlyOnceWith('가상 과정명');
     expect(confirm).toHaveBeenCalledOnce();
     expect(search).not.toHaveBeenCalled();
@@ -416,13 +432,39 @@ describe('Nexacro training binding', () => {
     expect(saved).toBe('가상 과정명');
   });
 
+  it.each([
+    { state: 'the generic row is listed twice', rows: 2, locked: false },
+    { state: 'the field stays locked', rows: 1, locked: true },
+  ])('does not enter a course while $state', async ({ rows, locked }) => {
+    vi.useFakeTimers();
+    const { window, doc, root, frame, bind, lookupPopup, gridCell } = activeFrame();
+    try {
+      const popup = lookupPopup('synthetic_NHRHFA005_01_form');
+      bind(root, 'edt_crsecNm', { get_value: () => '' });
+      bind(root, 'btn_crsecNm', { click: () => doc.body.append(popup) });
+      const enter = vi.fn();
+      const input = Object.assign(doc.createElement('input'), { disabled: locked });
+      bind(popup, 'edt_inputCrsecNm', { get_value: () => '', set_value: enter }).append(input);
+      const confirm = vi.fn();
+      bind(popup, 'View_VM00024467_btn_0', { click: confirm });
+      for (let row = 0; row < rows; row++) gridCell(popup, row, 1, '기타교육과정');
+
+      const result = runLookup(frame, root, { field: 'course', value: '가상 과정명' });
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(await result).toEqual({ applied: false, cancelled: false });
+      expect(enter).not.toHaveBeenCalled();
+      expect(confirm).not.toHaveBeenCalled();
+    } finally {
+      window.close();
+      vi.useRealTimers();
+    }
+  });
+
   it.each(['unique', 'missing', 'ambiguous', 'reloaded'] as const)('judges a searched course only on its refreshed results (%s)', async outcome => {
     vi.useFakeTimers();
-    const { window, doc, root, frame, bind } = activeFrame();
+    const { window, doc, root, frame, bind, lookupPopup, gridCell } = activeFrame();
     try {
-      const popup = Object.assign(doc.createElement('div'), {
-        id: 'synthetic_NHRHFA005_01_form', getClientRects: root.getClientRects,
-      });
+      const popup = lookupPopup('synthetic_NHRHFA005_01_form');
       const name = '가상 등록 과정';
       let saved = '';
       let query = '';
@@ -437,17 +479,10 @@ describe('Nexacro training binding', () => {
       const paint = () => {
         popup.querySelectorAll('[id*="_gridrow_"]').forEach(cell => cell.remove());
         rows.forEach((text, index) => {
-          const cell = Object.assign(doc.createElement('div'), {
-            id: `${popup.id}_div_url_grd_list_body_gridrow_${index}_cell_${index}_1GridCellTextContainerElement`,
-            textContent: text,
-            getClientRects: root.getClientRects,
-            getBoundingClientRect: () => new window.DOMRect(0, 0, 100, 20),
-          });
-          cell.addEventListener('click', () => {
+          gridCell(popup, index, 1, text).addEventListener('click', () => {
             selected = text;
             if (outcome === 'reloaded') rows = ['가상 다른 과정'];
           });
-          popup.append(cell);
         });
       };
       // KORUS loads the results after the request, and the grid paints them after the load.
@@ -486,40 +521,14 @@ describe('Nexacro training binding', () => {
 
   it.each(['owner', 'other'] as const)('aborts a hidden form lookup only when its owner cancels (%s)', async sender => {
     vi.useFakeTimers();
-    const { window, doc, root, frame, bind } = activeFrame();
+    const page = activeFrame();
+    const { window, doc, root, frame } = page;
     try {
-      const popup = Object.assign(doc.createElement('div'), {
-        id: 'synthetic_NHRPFA007_01_form', getClientRects: root.getClientRects,
-      });
       const name = 'Sample Institute';
-      const code = 'fixture-code';
-      let saved = '';
-      let query = '';
-      let notifyLoad!: (source: unknown, event: { reason: number; errorcode: number }) => void;
-      const dataset = {
-        addEventHandler(_event: string, handler: typeof notifyLoad) { notifyLoad = handler; },
-        removeEventHandler() {},
-        getRowCount: () => 1,
-        getColumn: (_row: number, column: string) => column === 'edcInsttNm' ? name : code,
-      };
-      const searched = vi.fn();
-      bind(root, 'edt_edcInsttNm', { get_value: () => saved });
-      bind(root, 'btn_edcInsttNm', { click: () => doc.body.append(popup) });
-      bind(popup, 'edt_edcInsttNm', { get_value: () => query, set_value: (value: string) => { query = value; } });
-      bind(popup, 'grd_list', { getBindDataset: () => dataset });
-      bind(popup, 'View_VM00023948_btn_0', { click: searched });
-      const [, nameCell] = [code, name].map((textContent, index) => {
-        const cell = Object.assign(doc.createElement('div'), {
-          id: `${popup.id}_div_url_grd_list_body_gridrow_0_cell_0_${index + 1}GridCellTextContainerElement`,
-          textContent,
-          getClientRects: root.getClientRects,
-          getBoundingClientRect: () => new window.DOMRect(0, 0, 100, 20),
-        });
-        popup.append(cell);
-        return cell;
-      });
-      const select = vi.fn(() => { saved = name; popup.remove(); });
-      nameCell.addEventListener('dblclick', select);
+      const { connect, searched, load, cell, accept: select } = institutionPopup(page);
+      connect(root);
+      cell(0, 1, 'fixture-code');
+      cell(0, 2, name).addEventListener('dblclick', select);
       const other = doc.body.appendChild(doc.createElement('div'));
       startTrainingMain(frame);
       const reply = vi.fn((event: Event) => JSON.parse((event as CustomEvent<string>).detail));
@@ -534,7 +543,7 @@ describe('Nexacro training binding', () => {
       root.style.visibility = 'hidden';
       send(sender === 'owner' ? root : other, { kind: 'cancel' });
       root.style.visibility = 'visible';
-      notifyLoad(dataset, { reason: 0, errorcode: 0 });
+      load();
       await vi.advanceTimersByTimeAsync(3000);
 
       const cancelled = sender === 'owner';
@@ -551,23 +560,14 @@ describe('Nexacro training binding', () => {
 
   it('ends a pending search when its form is removed so a reopened form can start again', async () => {
     vi.useFakeTimers();
-    const { window, doc, root, frame, bind } = activeFrame();
+    const page = activeFrame();
+    const { window, root, frame } = page;
     try {
-      const popup = Object.assign(doc.createElement('div'), {
-        id: 'synthetic_NHRPFA007_01_form', getClientRects: root.getClientRects,
-      });
-      let query = '';
-      const dataset = { addEventHandler() {}, removeEventHandler: vi.fn() };
-      const searched = vi.fn();
-      bind(popup, 'edt_edcInsttNm', { get_value: () => query, set_value: (value: string) => { query = value; } });
-      bind(popup, 'grd_list', { getBindDataset: () => dataset });
-      bind(popup, 'View_VM00023948_btn_0', { click: searched });
+      const { popup, connect, searched, removeEventHandler } = institutionPopup(page);
       const reopened = root.cloneNode(true) as HTMLElement;
-      for (const form of [root, reopened]) {
-        form.getClientRects = root.getClientRects;
-        bind(form, 'edt_edcInsttNm', { get_value: () => '' });
-        bind(form, 'btn_edcInsttNm', { click: () => doc.body.append(popup) });
-      }
+      reopened.getClientRects = root.getClientRects;
+      connect(root);
+      connect(reopened);
       startTrainingMain(frame);
       const lookup = (form: HTMLElement) => form.dispatchEvent(new window.CustomEvent(requestEvent, {
         bubbles: true, detail: JSON.stringify({ kind: 'lookup', field: 'institution', value: 'Sample Institute' }),
@@ -579,7 +579,7 @@ describe('Nexacro training binding', () => {
       popup.remove();
       root.replaceWith(reopened);
       await vi.advanceTimersByTimeAsync(100);
-      expect(dataset.removeEventHandler).toHaveBeenCalledOnce();
+      expect(removeEventHandler).toHaveBeenCalledOnce();
       lookup(reopened);
       await vi.advanceTimersByTimeAsync(200);
       expect(searched).toHaveBeenCalledTimes(2);
@@ -591,14 +591,11 @@ describe('Nexacro training binding', () => {
 
   it('refuses other commands while a lookup is pending and reports a manual interruption as cancelled', async () => {
     vi.useFakeTimers();
-    const { window, doc, root, frame, bind } = activeFrame();
+    const page = activeFrame();
+    const { window, doc, root, frame, bind } = page;
     try {
-      const popup = Object.assign(doc.createElement('div'), {
-        id: 'synthetic_NHRPFA007_01_form', getClientRects: root.getClientRects,
-      });
-      const open = vi.fn(() => { doc.body.append(popup); });
-      bind(root, 'edt_edcInsttNm', { get_value: () => '' });
-      bind(root, 'btn_edcInsttNm', { click: open });
+      const { popup, connect, open } = institutionPopup(page);
+      connect(root);
       let method = '';
       bind(root, 'cbo_edcFomCode', {
         get_value: () => method, getInnerDataset: () => ({}), set_value: (code: string) => { method = code; },
