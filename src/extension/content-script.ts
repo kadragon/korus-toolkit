@@ -1,56 +1,5 @@
-import {
-  composerObservationOptions,
-  isComposerMutationRelevant,
-  isComposerPage,
-  prefillComposer,
-  type PageLocation,
-} from './korus-new-composer';
+import { isComposerPage, observeComposer } from './korus-new-composer';
 import { createPhraseStore, type PhraseStore } from './settings-store';
-
-export function observeComposer(
-  store: PhraseStore,
-  pageDocument: Document,
-  pageLocation: PageLocation,
-): MutationObserver | undefined {
-  if (!pageDocument.body || typeof MutationObserver === 'undefined') {
-    return undefined;
-  }
-
-  let observer: MutationObserver | undefined;
-  let observedTarget: Node | undefined;
-  const retargetObserver = (): void => {
-    const target = pageDocument.body;
-    if (target === observedTarget) {
-      return;
-    }
-
-    observer?.disconnect();
-    observer?.observe(target, composerObservationOptions);
-    observedTarget = target;
-  };
-
-  const attemptPrefill = async (): Promise<void> => {
-    const inserted = await prefillComposer(store, pageDocument, pageLocation);
-    if (inserted) {
-      observer?.disconnect();
-      return;
-    }
-
-    retargetObserver();
-  };
-
-  observer = new MutationObserver((mutations) => {
-    if (!mutations.some(isComposerMutationRelevant)) {
-      return;
-    }
-
-    retargetObserver();
-    void attemptPrefill();
-  });
-  retargetObserver();
-  void attemptPrefill();
-  return observer;
-}
 
 export function startContentScript(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {

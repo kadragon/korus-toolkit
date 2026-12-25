@@ -9,6 +9,7 @@ import {
   isComposerPage,
   isNewComposerPage,
   isReplyComposerPage,
+  observeComposer,
   prefillComposer,
   RANK_PLACEHOLDER,
   RECIPIENT_PLACEHOLDER,
@@ -16,7 +17,6 @@ import {
   resolvePhrase,
   type PageLocation,
 } from './korus-new-composer';
-import { observeComposer } from './content-script';
 import type { PhraseSettings, PhraseStore } from './settings-store';
 
 const matchingPage: PageLocation = {

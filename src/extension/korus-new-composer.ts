@@ -19,14 +19,14 @@ const RECIPIENT_LIST_SELECTOR = 'select#selectrcvuser';
 const RECIPIENT_METADATA_ATTRIBUTES = ['username', 'userid'];
 const insertedBodies = new WeakSet<HTMLDivElement>();
 
-export const composerObservationOptions: MutationObserverInit = {
+const composerObservationOptions: MutationObserverInit = {
   childList: true,
   subtree: true,
   attributes: true,
   attributeFilter: [...RECIPIENT_METADATA_ATTRIBUTES, 'value', 'class', 'contenteditable', 'hidden', 'aria-hidden', 'style'],
 };
 
-export function isComposerMutationRelevant({ target, type, attributeName }: MutationRecord): boolean {
+function isComposerMutationRelevant({ target, type, attributeName }: MutationRecord): boolean {
   const element = target.nodeType === target.ELEMENT_NODE ? (target as Element) : target.parentElement;
   if (type === 'childList') {
     return !element?.closest(BODY_SELECTOR);
@@ -236,4 +236,50 @@ export async function prefillComposer(
   }
 
   return insertPhraseOnce(body, resolvedPhrase);
+}
+
+/** Prefills the composer as soon as its body and any recipient it needs are ready, then stops observing. */
+export function observeComposer(
+  store: PhraseStore,
+  pageDocument: Document,
+  pageLocation: PageLocation,
+): MutationObserver | undefined {
+  if (!pageDocument.body || typeof MutationObserver === 'undefined') {
+    return undefined;
+  }
+
+  let observer: MutationObserver | undefined;
+  let observedTarget: Node | undefined;
+  const retargetObserver = (): void => {
+    const target = pageDocument.body;
+    if (target === observedTarget) {
+      return;
+    }
+
+    observer?.disconnect();
+    observer?.observe(target, composerObservationOptions);
+    observedTarget = target;
+  };
+
+  const attemptPrefill = async (): Promise<void> => {
+    const inserted = await prefillComposer(store, pageDocument, pageLocation);
+    if (inserted) {
+      observer?.disconnect();
+      return;
+    }
+
+    retargetObserver();
+  };
+
+  observer = new MutationObserver((mutations) => {
+    if (!mutations.some(isComposerMutationRelevant)) {
+      return;
+    }
+
+    retargetObserver();
+    void attemptPrefill();
+  });
+  retargetObserver();
+  void attemptPrefill();
+  return observer;
 }
