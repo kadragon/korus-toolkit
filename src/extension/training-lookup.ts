@@ -2,7 +2,7 @@ import {
   empty, isBlank, linkedControl, modelValue, type LinkedControl, type LoadHandler, type LookupDataset,
 } from './nexacro-control';
 import {
-  attachmentDialog, formControl, getTrainingRoot, hasTrainingDialog, isVisible, lookupSuffix, type LookupField,
+  attachmentDialog, formControl, getTrainingRoot, hasTrainingDialog, isVisible, lookupPopups, type LookupField,
 } from './training-form';
 
 const lookups = {
@@ -15,9 +15,9 @@ const lookups = {
 const otherCourse = '기타교육과정';
 const gridRowSuffix = '_div_url_grd_list_body_gridrow_';
 
-function visibleLookup(document: Document, suffix: string): HTMLElement | undefined {
-  const roots = [...document.querySelectorAll<HTMLElement>(`[id$="${suffix}"]`)].filter(isVisible);
-  return roots.length === 1 ? roots[0] : undefined;
+function visibleLookup(doc: Document, field: LookupField): HTMLElement | undefined {
+  const popups = lookupPopups(doc, field);
+  return popups.length === 1 ? popups[0] : undefined;
 }
 
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -333,7 +333,6 @@ async function runLookup(
 ): Promise<boolean> {
   const doc = root.ownerDocument;
   const config = lookups[field];
-  const suffix = lookupSuffix[field];
   const wrapper = formControl(root, config.field);
   const parent = linkedControl(wrapper);
   const trigger = linkedControl(formControl(root, config.button));
@@ -352,15 +351,15 @@ async function runLookup(
   const removalCheck = setInterval(() => { if (!root.isConnected) controller.abort(); }, 40);
   try {
     trigger.click();
-    popup = await waitFor(() => visibleLookup(doc, suffix), safe);
+    popup = await waitFor(() => visibleLookup(doc, field), safe);
     if (!popup) return false;
-    const popupActive = () => safe() && visibleLookup(doc, suffix) === popup;
+    const popupActive = () => safe() && visibleLookup(doc, field) === popup;
     const chosen = field === 'institution' ? pickInstitution(popup, value, popupActive, controller.signal)
       : searchable ? searchCourse(popup, value, popupActive, controller.signal) : enterCourse(popup, value, popupActive);
     if (!await chosen) return false;
     return (await waitFor(() => {
       const current = modelValue(parent!);
-      return !visibleLookup(doc, suffix) && typeof current === 'string' &&
+      return !visibleLookup(doc, field) && typeof current === 'string' &&
         normalizeName(current) === normalizeName(value) ? true : undefined;
     }, active)) === true;
   } finally {
