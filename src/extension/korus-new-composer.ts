@@ -133,7 +133,14 @@ export function insertPhraseOnce(body: HTMLDivElement, phrase: string): boolean 
   return true;
 }
 
-function findFirstRecipient(pageDocument: Document): { name: string; option: HTMLOptionElement } | null {
+export interface Recipient {
+  name: string;
+  /** Empty when KORUS lists none, and missing until it fills in the option's details. */
+  position?: string;
+}
+
+/** The first recognized recipient. Its option's value and text can each read `Name / Department / Position / ...`. */
+export function findFirstRecipient(pageDocument: Document): Recipient | null {
   const recipientLists = pageDocument.querySelectorAll<HTMLSelectElement>(RECIPIENT_LIST_SELECTOR);
   if (recipientLists.length !== 1) {
     return null;
@@ -146,10 +153,13 @@ function findFirstRecipient(pageDocument: Document): { name: string; option: HTM
     return null;
   }
 
+  const [valuePosition, textPosition] = [option.value, option.text].map((details) => details.split('/')[2]?.trim());
+  const position = valuePosition || (textPosition ?? valuePosition);
+
   const username = option.getAttribute('username');
   if (username !== null) {
     const name = username.trim();
-    return name ? { name, option } : null;
+    return name ? { name, position } : null;
   }
 
   if (!option.getAttribute('userid')?.trim()) {
@@ -157,11 +167,7 @@ function findFirstRecipient(pageDocument: Document): { name: string; option: HTM
   }
 
   const [name, detail] = option.text.split(/\s+\/\s+/, 2);
-  return name.trim() && detail?.trim() ? { name: name.trim(), option } : null;
-}
-
-export function findFirstRecipientName(pageDocument: Document): string | null {
-  return findFirstRecipient(pageDocument)?.name ?? null;
+  return name.trim() && detail?.trim() ? { name: name.trim(), position } : null;
 }
 
 export function resolvePhrase(
@@ -169,6 +175,7 @@ export function resolvePhrase(
   phrase: string,
   placeholder = '',
 ): string | null {
+  const recipient = findFirstRecipient(pageDocument);
   let resolvedPhrase = phrase;
 
   if (resolvedPhrase.includes(RANK_PLACEHOLDER)) {
@@ -178,18 +185,10 @@ export function resolvePhrase(
     }
 
     if (rank === '선생님') {
-      const recipient = findFirstRecipient(pageDocument);
-      if (!recipient) {
+      if (recipient?.position === undefined) {
         return null;
       }
-
-      const { option } = recipient;
-      const valuePosition = option.value.split('/')[2]?.trim();
-      const textPosition = option.text.split('/')[2]?.trim();
-      if (valuePosition === undefined && textPosition === undefined) {
-        return null;
-      }
-      if ((valuePosition || textPosition)?.includes('주사')) {
+      if (recipient.position.includes('주사')) {
         rank = '팀장님';
       }
     }
@@ -198,12 +197,11 @@ export function resolvePhrase(
   }
 
   if (resolvedPhrase.includes(RECIPIENT_PLACEHOLDER)) {
-    const recipientName = findFirstRecipientName(pageDocument);
-    if (!recipientName) {
+    if (!recipient) {
       return null;
     }
 
-    resolvedPhrase = resolvedPhrase.replaceAll(RECIPIENT_PLACEHOLDER, () => recipientName);
+    resolvedPhrase = resolvedPhrase.replaceAll(RECIPIENT_PLACEHOLDER, () => recipient.name);
   }
 
   return resolvedPhrase;
