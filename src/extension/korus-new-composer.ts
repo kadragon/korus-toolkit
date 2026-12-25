@@ -1,8 +1,6 @@
 import { KORUS_ORIGIN } from './korus-menus';
 import { isPhraseEnabled, type PhraseStore } from './settings-store';
 
-export const NEW_COMPOSER_PATH = '/bms/wcm/bizAddView.do';
-export const REPLY_COMPOSER_PATH = '/bms/wcm/bizAnswerView.do';
 export const RANK_PLACEHOLDER = '{{placeholder}}';
 export const RECIPIENT_PLACEHOLDER = '{{받는 사람}}';
 const PREFILLED_ATTRIBUTE = 'data-korus-toolkit-prefilled';
@@ -13,6 +11,7 @@ export interface PageLocation {
 }
 
 const PAGE_MARKER_SELECTOR = 'h1, h2, h3, h4, h5, h6, td.pupup_title';
+const PAGE_MARKER = '메일쓰기';
 const BODY_CONTAINER_SELECTOR = 'div.note-editable';
 const BODY_SELECTOR = `${BODY_CONTAINER_SELECTOR}[contenteditable="true"]`;
 const RECIPIENT_LIST_SELECTOR = 'select#selectrcvuser';
@@ -45,16 +44,27 @@ function isComposerMutationRelevant({ target, type, attributeName }: MutationRec
     (attributeName !== 'contenteditable' && element.querySelector(BODY_SELECTOR) !== null);
 }
 
-export function isNewComposerPage(pageLocation: PageLocation): boolean {
-  return pageLocation.origin === KORUS_ORIGIN && pageLocation.pathname === NEW_COMPOSER_PATH;
-}
+/** The composers this extension prefills, each with the marker that identifies its page. */
+const composerPages = [
+  {
+    pathname: '/bms/wcm/bizAddView.do',
+    isMarked: (pageDocument: Document) =>
+      Array.from(pageDocument.querySelectorAll<HTMLElement>(PAGE_MARKER_SELECTOR))
+        .filter(isVisible)
+        .filter((element) => element.textContent === PAGE_MARKER).length === 1,
+  },
+  {
+    pathname: '/bms/wcm/bizAnswerView.do',
+    isMarked: (pageDocument: Document) => pageDocument.title === PAGE_MARKER,
+  },
+];
 
-export function isReplyComposerPage(pageLocation: PageLocation): boolean {
-  return pageLocation.origin === KORUS_ORIGIN && pageLocation.pathname === REPLY_COMPOSER_PATH;
+function findComposerPage({ origin, pathname }: PageLocation) {
+  return origin === KORUS_ORIGIN ? composerPages.find((page) => page.pathname === pathname) : undefined;
 }
 
 export function isComposerPage(pageLocation: PageLocation): boolean {
-  return isNewComposerPage(pageLocation) || isReplyComposerPage(pageLocation);
+  return findComposerPage(pageLocation) !== undefined;
 }
 
 function isVisible(element: HTMLElement): boolean {
@@ -74,16 +84,7 @@ export function findComposerBody(
   pageDocument: Document,
   pageLocation: PageLocation,
 ): HTMLDivElement | null {
-  if (!isComposerPage(pageLocation)) {
-    return null;
-  }
-
-  const hasPageMarker = isNewComposerPage(pageLocation)
-    ? Array.from(pageDocument.querySelectorAll<HTMLElement>(PAGE_MARKER_SELECTOR))
-        .filter(isVisible)
-        .filter((element) => element.textContent === '메일쓰기').length === 1
-    : pageDocument.title === '메일쓰기';
-  if (!hasPageMarker) {
+  if (!findComposerPage(pageLocation)?.isMarked(pageDocument)) {
     return null;
   }
 

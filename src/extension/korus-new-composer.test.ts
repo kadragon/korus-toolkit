@@ -7,13 +7,10 @@ import {
   findFirstRecipient,
   insertPhraseOnce,
   isComposerPage,
-  isNewComposerPage,
-  isReplyComposerPage,
   observeComposer,
   prefillComposer,
   RANK_PLACEHOLDER,
   RECIPIENT_PLACEHOLDER,
-  REPLY_COMPOSER_PATH,
   resolvePhrase,
   type PageLocation,
 } from './korus-new-composer';
@@ -26,7 +23,7 @@ const matchingPage: PageLocation = {
 
 const matchingReplyPage: PageLocation = {
   origin: 'https://knue.korus.ac.kr',
-  pathname: REPLY_COMPOSER_PATH,
+  pathname: '/bms/wcm/bizAnswerView.do',
 };
 
 function markVisible(selector: string): void {
@@ -87,7 +84,6 @@ describe('KORUS new composer contract', () => {
   it('recognizes only the exact origin, path, marker, and unique visible body', () => {
     const body = installFixture();
 
-    expect(isNewComposerPage(matchingPage)).toBe(true);
     expect(isComposerPage(matchingPage)).toBe(true);
     expect(findComposerBody(document, matchingPage)).toBe(body);
     expect(
@@ -110,8 +106,6 @@ describe('KORUS new composer contract', () => {
   it('recognizes the observed reply path only with its exact title and unique visible body', () => {
     const body = installReplyFixture();
 
-    expect(isNewComposerPage(matchingReplyPage)).toBe(false);
-    expect(isReplyComposerPage(matchingReplyPage)).toBe(true);
     expect(isComposerPage(matchingReplyPage)).toBe(true);
     expect(findComposerBody(document, matchingReplyPage)).toBe(body);
 
@@ -119,6 +113,13 @@ describe('KORUS new composer contract', () => {
     expect(findComposerBody(document, matchingReplyPage)).toBeNull();
     document.title = '메일쓰기!';
     expect(findComposerBody(document, matchingReplyPage)).toBeNull();
+  });
+
+  it('does not accept the page marker of the other composer', () => {
+    installFixture();
+    expect(findComposerBody(document, matchingReplyPage)).toBeNull();
+    installReplyFixture();
+    expect(findComposerBody(document, matchingPage)).toBeNull();
   });
 
   it('recognizes the observed popup title cell without counting its table ancestor', () => {
