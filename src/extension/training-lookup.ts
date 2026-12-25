@@ -6,7 +6,10 @@ import {
 } from './training-form';
 
 const lookups = {
-  course: { field: 'edt_crsecNm', button: 'btn_crsecNm', search: 'View_VM00024466_btn_0', col: 1 },
+  course: {
+    field: 'edt_crsecNm', button: 'btn_crsecNm', search: 'View_VM00024466_btn_0', col: 1,
+    direct: 'edt_inputCrsecNm', confirm: 'View_VM00024467_btn_0',
+  },
   institution: { field: 'edt_edcInsttNm', button: 'btn_edcInsttNm', search: 'View_VM00023948_btn_0', col: 2, codeCol: 1 },
 } as const;
 const otherCourse = '기타교육과정';
@@ -184,28 +187,41 @@ function selectRow(cell: HTMLElement, double: boolean): void {
   if (double && target.isConnected) target.dispatchEvent(new view.MouseEvent('dblclick', { ...base, detail: 2 }));
 }
 
+/** Cells of the generic course, which the popup lists on opening. */
+function otherCourseCells(popup: HTMLElement): HTMLElement[] {
+  return resultCells(popup, 'course').filter(cell => normalizeName(cell.textContent ?? '') === otherCourse);
+}
+
+function courseConfirm(popup: HTMLElement): LinkedControl | undefined {
+  const control = linkedControl(formControl(popup, lookups.course.confirm));
+  return control?.click ? control : undefined;
+}
+
+/** The field for a typed course name. KORUS keeps it locked until the generic course is selected. */
+function directInput(popup: HTMLElement) {
+  const wrapper = formControl(popup, lookups.course.direct);
+  const input = wrapper?.querySelector('input');
+  if (!input) return undefined;
+  const control = linkedControl(wrapper);
+  return { input, control, locked: input.disabled || input.readOnly || control?.enable === false };
+}
+
 async function enterCourse(popup: HTMLElement, value: string, active: () => boolean): Promise<boolean> {
-  function directInput() {
-    const wrapper = formControl(popup, 'edt_inputCrsecNm');
-    const input = wrapper?.querySelector('input');
-    return input ? { input, control: linkedControl(wrapper) } : undefined;
-  }
   const generic = await waitFor(() => {
-    if (!directInput()) return undefined;
-    const matches = resultCells(popup, 'course').filter(cell => normalizeName(cell.textContent ?? '') === otherCourse);
+    if (!directInput(popup)) return undefined;
+    const matches = otherCourseCells(popup);
     return matches.length === 1 ? matches[0] : undefined;
   }, active, 6000);
   if (!generic || !active()) return false;
 
-  const direct = directInput();
+  const direct = directInput(popup);
   if (!direct) return false;
-  if (direct.input.disabled || direct.input.readOnly || direct.control?.enable === false) selectRow(generic, false);
+  if (direct.locked) selectRow(generic, false);
 
   const ready = await waitFor(() => {
-    const direct = directInput();
-    const confirm = linkedControl(formControl(popup, 'View_VM00024467_btn_0'));
-    if (!direct || direct.input.disabled || direct.input.readOnly || direct.control?.enable === false ||
-      !direct.control?.set_value || !confirm?.click) return undefined;
+    const direct = directInput(popup);
+    const confirm = courseConfirm(popup);
+    if (!direct || direct.locked || !direct.control?.set_value || !confirm) return undefined;
     return { input: direct.input, control: direct.control, confirm };
   }, active);
   if (!ready || !active() || !empty(ready.input.value) || !empty(modelValue(ready.control))) return false;
@@ -251,12 +267,9 @@ async function selectResult(
 async function searchCourse(
   popup: HTMLElement, value: string, active: () => boolean, signal: AbortSignal,
 ): Promise<boolean> {
-  const confirm = await waitFor(() => {
-    const control = linkedControl(formControl(popup, 'View_VM00024467_btn_0'));
-    // The popup lists the generic course on opening. Searching earlier could take that load for the results.
-    const listed = resultCells(popup, 'course').some(cell => normalizeName(cell.textContent ?? '') === otherCourse);
-    return listed && readyLookup(popup, 'course') && control?.click ? control : undefined;
-  }, active, 6000);
+  // Searching before the opening list is shown could take that load for the results.
+  const confirm = await waitFor(() =>
+    otherCourseCells(popup).length && readyLookup(popup, 'course') ? courseConfirm(popup) : undefined, active, 6000);
   if (!confirm || !active()) return false;
   return selectResult(popup, 'course', value, active, signal, confirm);
 }
