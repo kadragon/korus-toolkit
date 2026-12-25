@@ -10,16 +10,59 @@ import {
 const trainingRootId = 'alternate_FrameSet4_HRPFA1500101_NHRPFA013_01_form';
 const attachmentButtonId = trainingRootId + '_div_url_btn_attfgNo_search';
 
+const trainingFrame = (doc: Document) => ({
+  document: doc,
+  location: new URL('https://knue.korus.ac.kr/cm/NUSS_UI/indexForSTD.html'),
+  top: { location: new URL('https://knue.korus.ac.kr/synthetic-entry') },
+}) as unknown as Window;
+
+/** A KORUS page with the training form, driven the way a user and the MAIN world script drive it. */
+function trainingPage() {
+  const { window } = new JSDOM(`<main id="${trainingRootId}"><button id="${attachmentButtonId}"></button></main>`);
+  const doc = window.document;
+  const root = doc.querySelector('main')!;
+  root.getClientRects = () => [new window.DOMRect(0, 0, 100, 20)] as unknown as DOMRectList;
+  const listeners = vi.spyOn(window.EventTarget.prototype, 'addEventListener');
+  // Invoke the registered listeners with explicit trust. JSDOM only dispatches untrusted user events.
+  const trusted = (node: EventTarget, type: string, target: EventTarget = node) => {
+    const index = listeners.mock.calls.findIndex(([name], i) => name === type && listeners.mock.contexts[i] === node);
+    expect(index).toBeGreaterThanOrEqual(0);
+    (listeners.mock.calls[index][1] as EventListener)({ type, target, isTrusted: true } as Event);
+  };
+  return {
+    window, doc, root, trusted,
+    frame: trainingFrame(doc),
+    reply: (data: object) => root.dispatchEvent(new window.CustomEvent(responseEvent, { detail: JSON.stringify(data) })),
+    /** Presses the form's attachment button. KORUS then opens its file dialog. */
+    attach: () => trusted(doc, 'pointerdown', doc.getElementById(attachmentButtonId)!),
+    openDialog() {
+      const dialog = Object.assign(doc.createElement('div'), { className: 'ui-dialog', getClientRects: root.getClientRects });
+      dialog.setAttribute('role', 'dialog');
+      dialog.innerHTML = '<span class="ui-dialog-title">파일관리</span><input id="files" type="file" name="files[]" multiple>';
+      doc.body.append(dialog);
+      return dialog;
+    },
+    select(dialog: HTMLElement, ...files: File[]) {
+      const input = dialog.querySelector('input')!;
+      Object.defineProperty(input, 'files', { configurable: true, value: files });
+      trusted(doc, 'change', input);
+    },
+    confirm: (file: Pick<File, 'name' | 'size'>) => root.dispatchEvent(
+      new window.CustomEvent(uploadCompleteEvent, { detail: JSON.stringify([uploadFileKey(file)]) }),
+    ),
+    settle: () => new Promise(resolve => setTimeout(resolve, 0)),
+    close() {
+      listeners.mockRestore();
+      window.close();
+    },
+  };
+}
+
 it('discovers a later form and reacts to visibility without rescanning unrelated changes', async () => {
   const { window } = new JSDOM('<aside></aside><div id="form-host" style="visibility: hidden"></div>');
   const doc = window.document;
   const scan = vi.spyOn(doc, 'querySelectorAll');
-  const frame = {
-    document: doc,
-    location: new URL('https://knue.korus.ac.kr/cm/NUSS_UI/indexForSTD.html'),
-    top: { location: new URL('https://knue.korus.ac.kr/synthetic-entry') },
-  } as unknown as Window;
-  observeTrainingAttachment(frame);
+  observeTrainingAttachment(trainingFrame(doc));
   scan.mockClear();
 
   const unrelated = doc.querySelector('aside')!;
@@ -51,36 +94,15 @@ it.each([
   { parsed: false, multiple: false },
   { parsed: true, multiple: true },
 ])('handles confirmed files before keeping panel choices available (parse: $parsed, multiple: $multiple)', async ({ parsed, multiple }) => {
-  const { window } = new JSDOM(`<main id="${trainingRootId}"><button id="${attachmentButtonId}"></button></main>`);
-  const doc = window.document;
-  const root = doc.querySelector('main')!;
-  const visible = () => [new window.DOMRect(0, 0, 100, 20)] as unknown as DOMRectList;
-  root.getClientRects = visible;
+  const { window, doc, root, frame, trusted, reply, attach, openDialog, select, confirm, settle, close } = trainingPage();
   const title = doc.createElement('div');
   title.id = trainingRootId + '_stc_titlebar';
   title.textContent = '상시학습 신청';
   title.getBoundingClientRect = () => new window.DOMRect(0, 0, 190, 44);
   root.append(title);
-  const frame = {
-    document: doc,
-    location: new URL('https://knue.korus.ac.kr/cm/NUSS_UI/indexForSTD.html'),
-    top: { location: new URL('https://knue.korus.ac.kr/synthetic-entry') },
-  } as unknown as Window;
-  const listeners = vi.spyOn(window.EventTarget.prototype, 'addEventListener');
-  // Invoke the registered listeners with explicit trust. JSDOM only dispatches untrusted user events.
-  const trusted = (node: EventTarget, type: string, target: EventTarget = node) => {
-    const index = listeners.mock.calls.findIndex(([name], i) => name === type && listeners.mock.contexts[i] === node);
-    expect(index).toBeGreaterThanOrEqual(0);
-    const handler = listeners.mock.calls[index][1] as EventListener;
-    return handler({ type, target, isTrusted: true } as Event);
-  };
   const send = vi.fn((event: Event) => {
     const command = decodeCommand((event as CustomEvent<string>).detail);
-    if (command?.kind === 'select') {
-      root.dispatchEvent(new window.CustomEvent(responseEvent, {
-        detail: JSON.stringify({ ...command, applied: command.value !== 'NHRF0049N00040' }),
-      }));
-    }
+    if (command?.kind === 'select') reply({ ...command, applied: command.value !== 'NHRF0049N00040' });
   });
   root.addEventListener(requestEvent, send);
   const read = vi.fn(async (_file: Pick<File, 'arrayBuffer' | 'size'>) => {
@@ -89,30 +111,20 @@ it.each([
   });
   observeTrainingAttachment(frame, read);
   expect(root.textContent).toContain('PDF 이수증을 업로드하면 자동으로 분석합니다.');
-  trusted(doc, 'pointerdown', doc.getElementById(attachmentButtonId)!);
+  attach();
 
-  const dialog = doc.createElement('div');
-  dialog.className = 'ui-dialog';
-  dialog.setAttribute('role', 'dialog');
-  dialog.getClientRects = visible;
-  dialog.innerHTML = '<span class="ui-dialog-title">파일관리</span><input id="files" type="file" name="files[]" multiple>';
-  const input = dialog.querySelector('input')!;
+  const dialog = openDialog();
   const file = new window.File(['fixture'], 'fixture.pdf');
   const other = new window.File(['notes'], multiple ? 'second.pdf' : 'notes.txt');
-  Object.defineProperty(input, 'files', { value: [other, file] });
-  doc.body.append(dialog);
-  trusted(doc, 'change', input);
-  const completed = (keys: string[]) => root.dispatchEvent(new window.CustomEvent(uploadCompleteEvent, {
-    detail: JSON.stringify(keys),
-  }));
-  completed([uploadFileKey({ name: 'different.pdf', size: file.size })]);
-  completed([uploadFileKey(other)]);
-  completed([uploadFileKey(file)]);
-  completed([uploadFileKey(file)]);
+  select(dialog, other, file);
+  confirm({ name: 'different.pdf', size: file.size });
+  confirm(other);
+  confirm(file);
+  confirm(file);
   expect(read).not.toHaveBeenCalled();
   expect(!!doc.querySelector('section')).toBe(false);
   dialog.remove();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await settle();
   const panel = doc.querySelector('section')!;
   expect(panel.hidden).toBe(false);
   if (multiple) {
@@ -169,33 +181,17 @@ it.each([
     expect(JSON.parse((send.mock.lastCall![0] as CustomEvent<string>).detail))
       .toEqual({ kind: 'lookup', field: 'course', value: '가상 과정명' });
     expect(first.disabled).toBe(true);
-    root.dispatchEvent(new window.CustomEvent(responseEvent, {
-      detail: JSON.stringify({ kind: 'lookup', field: 'course', applied: false }),
-    }));
+    reply({ kind: 'lookup', field: 'course', applied: false });
     expect(first.disabled).toBe(false);
     expect(panel.textContent).toContain('코러스에서 직접 입력');
   }
   trusted(panelButtons[0], 'click');
-  listeners.mockRestore();
-  window.close();
+  close();
 });
 
 function openResultPanel(certificate: TrainingCertificate) {
-  const { window } = new JSDOM(`<main id="${trainingRootId}"><button id="${attachmentButtonId}"></button></main>`);
-  const doc = window.document;
-  const root = doc.querySelector('main')!;
-  root.getClientRects = () => [new window.DOMRect(0, 0, 100, 20)] as unknown as DOMRectList;
-  const frame = {
-    document: doc,
-    location: new URL('https://knue.korus.ac.kr/cm/NUSS_UI/indexForSTD.html'),
-    top: { location: new URL('https://knue.korus.ac.kr/synthetic-entry') },
-  } as unknown as Window;
-  const listeners = vi.spyOn(window.EventTarget.prototype, 'addEventListener');
-  const trusted = (node: EventTarget, type: string, target: EventTarget = node) => {
-    const index = listeners.mock.calls.findIndex(([name], i) => name === type && listeners.mock.contexts[i] === node);
-    (listeners.mock.calls[index][1] as EventListener)({ type, target, isTrusted: true } as Event);
-  };
-  const reply = (data: object) => root.dispatchEvent(new window.CustomEvent(responseEvent, { detail: JSON.stringify(data) }));
+  const page = trainingPage();
+  const { window, doc, root, frame, reply, attach, openDialog, select, confirm, settle } = page;
   const commands: TrainingCommand[] = [];
   root.addEventListener(requestEvent, event => {
     const command = decodeCommand((event as CustomEvent<string>).detail)!;
@@ -204,32 +200,18 @@ function openResultPanel(certificate: TrainingCertificate) {
   });
   const read = vi.fn(async (_file: Pick<File, 'arrayBuffer' | 'size'>, _signal: AbortSignal) => certificate);
   observeTrainingAttachment(frame, read);
-  const openDialog = () => {
-    const dialog = Object.assign(doc.createElement('div'), { className: 'ui-dialog', getClientRects: root.getClientRects });
-    dialog.setAttribute('role', 'dialog');
-    dialog.innerHTML = '<span class="ui-dialog-title">파일관리</span><input id="files" type="file" name="files[]" multiple>';
-    doc.body.append(dialog);
-    return dialog;
-  };
-  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
   const upload = async () => {
-    trusted(doc, 'pointerdown', doc.getElementById(attachmentButtonId)!);
+    attach();
     const dialog = openDialog();
-    const input = dialog.querySelector('input')!;
     const file = new window.File(['fixture'], 'fixture.pdf');
-    Object.defineProperty(input, 'files', { value: [file] });
-    trusted(doc, 'change', input);
-    root.dispatchEvent(new window.CustomEvent(uploadCompleteEvent, { detail: JSON.stringify([uploadFileKey(file)]) }));
+    select(dialog, file);
+    confirm(file);
     dialog.remove();
     await settle();
     return doc.querySelector('section')!;
   };
   const button = (label: string) => [...doc.querySelectorAll('button')].find(({ textContent }) => textContent === label)!;
-  const close = () => {
-    listeners.mockRestore();
-    window.close();
-  };
-  return { doc, root, commands, read, reply, trusted, upload, openDialog, settle, button, close };
+  return { ...page, commands, read, upload, button };
 }
 
 const registered: TrainingCertificate = {
@@ -277,13 +259,13 @@ it('fills the form, summarizes the certificate, and settles each lookup from its
 });
 
 it.each(['hidden', 'left', 'reattached'] as const)('cancels a pending lookup once when the draft is %s', async reason => {
-  const { doc, root, commands, reply, trusted, upload, settle, button, close } = openResultPanel(registered);
+  const { root, commands, reply, trusted, attach, upload, settle, button, close } = openResultPanel(registered);
   const panel = await upload();
   trusted(button('자동입력하기'), 'click');
   commands.length = 0;
   if (reason === 'hidden') trusted(button('결과 숨기기'), 'click');
   else if (reason === 'left') root.style.visibility = 'hidden';
-  else trusted(doc, 'pointerdown', doc.getElementById(attachmentButtonId)!);
+  else attach();
   await settle();
   expect(commands).toEqual([{ kind: 'cancel' }]);
   expect(panel.isConnected).toBe(reason === 'reattached');
@@ -298,20 +280,14 @@ it.each([
   { when: 'after its upload and uploaded too', steps: ['select first', 'confirm', 'select second', 'confirm'], reads: 'neither' },
   { when: 'by itself', steps: ['select first', 'select first', 'confirm', 'confirm'], reads: 'first' },
 ])('reads only a confirmed upload when a file is replaced $when', async ({ steps, reads }) => {
-  const { doc, root, read, trusted, openDialog, settle, close } = openResultPanel(registered);
-  const { File, CustomEvent } = doc.defaultView!;
-  const first = new File(['first'], 'fixture.pdf', { lastModified: 1 });
-  const second = new File(['other'], 'fixture.pdf', { lastModified: 2 });
-  trusted(doc, 'pointerdown', doc.getElementById(attachmentButtonId)!);
+  const { window, doc, read, attach, openDialog, select, confirm, settle, close } = openResultPanel(registered);
+  const first = new window.File(['first'], 'fixture.pdf', { lastModified: 1 });
+  const second = new window.File(['other'], 'fixture.pdf', { lastModified: 2 });
+  attach();
   const dialog = openDialog();
-  const input = dialog.querySelector('input')!;
   for (const step of steps) {
-    if (step === 'confirm') {
-      root.dispatchEvent(new CustomEvent(uploadCompleteEvent, { detail: JSON.stringify([uploadFileKey(first)]) }));
-      continue;
-    }
-    Object.defineProperty(input, 'files', { configurable: true, value: [step === 'select first' ? first : second] });
-    trusted(doc, 'change', input);
+    if (step === 'confirm') confirm(first);
+    else select(dialog, step === 'select first' ? first : second);
   }
   dialog.remove();
   await settle();
@@ -336,14 +312,14 @@ it('abandons a certificate still being read when its panel is hidden', async () 
 });
 
 it('clears the reading status when re-attaching aborts a read and nothing new is uploaded', async () => {
-  const { doc, read, trusted, upload, openDialog, settle, close } = openResultPanel(registered);
+  const { read, attach, upload, openDialog, settle, close } = openResultPanel(registered);
   let finish!: (certificate: TrainingCertificate) => void;
   read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   const panel = await upload();
   const status = panel.querySelector('.kt-summary-status')!;
   expect(status.textContent).toBe('이수증을 읽는 중…');
 
-  trusted(doc, 'pointerdown', doc.getElementById(attachmentButtonId)!);
+  attach();
   const dialog = openDialog();
   await settle();
   dialog.remove();

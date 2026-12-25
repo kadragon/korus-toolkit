@@ -24,8 +24,6 @@ export function startTrainingMain(frame: Window): void {
       const { field, value } = command;
       const applied = !lookup.pending && !hasTrainingDialog(doc) && fields.select(root, field, value);
       sendReply(root, { kind: 'select', field, value, applied });
-    } else if (lookup.pending) {
-      sendReply(root, { kind: 'lookup', field: command.field, applied: false });
     } else {
       const { field } = command;
       lookup.start(root, command, ({ applied, cancelled }) => {

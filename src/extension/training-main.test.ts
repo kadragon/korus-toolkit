@@ -123,6 +123,16 @@ function institutionPopup(
   };
 }
 
+/** The panel's side of the exchange: sends raw commands to the MAIN world script and collects its replies. */
+function panelSide({ window, root }: Pick<ReturnType<typeof activeFrame>, 'window' | 'root'>) {
+  const replies: { kind: string; applied: unknown }[] = [];
+  root.addEventListener(responseEvent, event => replies.push(JSON.parse((event as CustomEvent<string>).detail)));
+  const send = (command: object, target: HTMLElement = root) => target.dispatchEvent(
+    new window.CustomEvent(requestEvent, { bubbles: true, detail: JSON.stringify(command) }),
+  );
+  return { send, replies };
+}
+
 const runLookup = (frame: Window, root: HTMLElement, request: LookupRequest) =>
   new Promise<LookupOutcome>(settled => createTrainingLookup(frame).start(root, request, settled));
 
@@ -221,13 +231,9 @@ describe('Nexacro training binding', () => {
     const { window, root, frame, bound, userEvent } = setup();
     startTrainingMain(frame);
     userEvent('recognizedHours', event);
-    const reply = vi.fn((response: Event) => JSON.parse((response as CustomEvent<string>).detail));
-    root.addEventListener(responseEvent, reply);
-    root.dispatchEvent(new window.CustomEvent(requestEvent, {
-      bubbles: true, detail: JSON.stringify({ kind: 'fill', values: { ...distinct, content: '가상' } }),
-    }));
-    expect(reply).toHaveBeenCalledOnce();
-    expect(reply).toHaveLastReturnedWith({ kind: 'fill', applied: kept ? ['content'] : [...Object.keys(distinct), 'content'] });
+    const { send, replies } = panelSide({ window, root });
+    send({ kind: 'fill', values: { ...distinct, content: '가상' } });
+    expect(replies).toEqual([{ kind: 'fill', applied: kept ? ['content'] : [...Object.keys(distinct), 'content'] }]);
     expect(bound).toEqual(kept ? { content: '가상' } : { ...distinct, content: '가상' });
   });
 
@@ -264,7 +270,8 @@ describe('Nexacro training binding', () => {
   });
 
   it('applies only allowed classification codes through the active form bridge and verifies native readback', () => {
-    const { window, doc, root, frame } = activeFrame();
+    const page = activeFrame();
+    const { doc, root, frame } = page;
     const combos = {
       learningMethod: ['cbo_edcFomCode', 'NHRF0049N00020', 'NHRF0049N00030', 'NHRF0049N00040'],
       learningCategory: ['cbo_lrnKndCode', 'NHRF0048N00020', 'NHRF0048N00820'],
@@ -287,35 +294,36 @@ describe('Nexacro training binding', () => {
       return { field, codes, set, getValue: () => value };
     });
     startTrainingMain(frame);
-    const reply = vi.fn((event: Event) => JSON.parse((event as CustomEvent<string>).detail));
-    root.addEventListener(responseEvent, reply);
-    const send = (field: string, value: string) => root.dispatchEvent(new window.CustomEvent(requestEvent, {
-      bubbles: true, detail: JSON.stringify({ kind: 'select', field, value }),
-    }));
+    const { send, replies } = panelSide(page);
+    const select = (field: string, value: string) => {
+      replies.length = 0;
+      send({ kind: 'select', field, value });
+    };
     for (const { field, codes, set, getValue } of controls) {
       for (const code of codes) {
-        send(field, code);
-        expect(reply).toHaveLastReturnedWith({ kind: 'select', field, value: code, applied: true });
+        select(field, code);
+        expect(replies).toEqual([{ kind: 'select', field, value: code, applied: true }]);
         expect(getValue()).toBe(code);
       }
       expect(set.mock.calls).toEqual(codes.map(code => [code]));
     }
-    reply.mockClear();
-    send('learningMethod', combos.domesticForeign[1]);
-    send('jobRelevance', 'Y');
-    send('constructor', combos.domesticForeign[1]);
-    expect(reply).not.toHaveBeenCalled();
+    for (const [field, value] of [
+      ['learningMethod', combos.domesticForeign[1]], ['jobRelevance', 'Y'], ['constructor', combos.domesticForeign[1]],
+    ]) {
+      select(field, value);
+      expect(replies).toEqual([]);
+    }
 
     const [method] = controls;
     method.set.mockImplementationOnce(() => {});
-    send(method.field, method.codes[0]);
-    expect(reply).toHaveLastReturnedWith({ kind: 'select', field: method.field, value: method.codes[0], applied: false });
+    select(method.field, method.codes[0]);
+    expect(replies).toEqual([{ kind: 'select', field: method.field, value: method.codes[0], applied: false }]);
 
     root.append(Object.assign(doc.createElement('div'), {
       id: 'synthetic_NHRHFA005_01_form', getClientRects: root.getClientRects,
     }));
-    send(method.field, method.codes[0]);
-    expect(reply).toHaveLastReturnedWith({ kind: 'select', field: method.field, value: method.codes[0], applied: false });
+    select(method.field, method.codes[0]);
+    expect(replies).toEqual([{ kind: 'select', field: method.field, value: method.codes[0], applied: false }]);
     expect(method.set).toHaveBeenCalledTimes(4);
   });
 
@@ -360,6 +368,31 @@ describe('Nexacro training binding', () => {
     popup.remove();
     completed({}, closed, settings, success);
     expect(report).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { state: 'the course popup is already open', opened: 0, extra: '_NHRHFA005_01_form' },
+    { state: 'its own popup is shown twice', opened: 1, extra: '_NHRPFA007_01_form' },
+  ])('does not search for an institution while $state', async ({ opened, extra }) => {
+    vi.useFakeTimers();
+    const page = activeFrame();
+    const { window, doc, root, frame, lookupPopup } = page;
+    try {
+      const { popup, connect, open, searched } = institutionPopup(page);
+      connect(root);
+      const other = lookupPopup('other' + extra);
+      if (opened) open.mockImplementationOnce(() => { doc.body.append(popup, other); });
+      else doc.body.append(other);
+
+      const result = runLookup(frame, root, { field: 'institution', value: 'Sample Institute' });
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(await result).toEqual({ applied: false, cancelled: false });
+      expect(open).toHaveBeenCalledTimes(opened);
+      expect(searched).not.toHaveBeenCalled();
+    } finally {
+      window.close();
+      vi.useRealTimers();
+    }
   });
 
   it.each(['fresh', 'stale', 'ambiguous', 'reloaded'] as const)('selects only a unique fresh institution row (%s)', async outcome => {
@@ -531,27 +564,22 @@ describe('Nexacro training binding', () => {
       cell(0, 2, name).addEventListener('dblclick', select);
       const other = doc.body.appendChild(doc.createElement('div'));
       startTrainingMain(frame);
-      const reply = vi.fn((event: Event) => JSON.parse((event as CustomEvent<string>).detail));
-      root.addEventListener(responseEvent, reply);
-      const send = (target: HTMLElement, command: object) => target.dispatchEvent(new window.CustomEvent(requestEvent, {
-        bubbles: true, detail: JSON.stringify(command),
-      }));
+      const { send, replies } = panelSide(page);
 
-      send(root, { kind: 'lookup', field: 'institution', value: name });
+      send({ kind: 'lookup', field: 'institution', value: name });
       await vi.advanceTimersByTimeAsync(200);
       expect(searched).toHaveBeenCalledOnce();
       root.style.visibility = 'hidden';
-      send(sender === 'owner' ? root : other, { kind: 'cancel' });
+      send({ kind: 'cancel' }, sender === 'owner' ? root : other);
       root.style.visibility = 'visible';
       load();
       await vi.advanceTimersByTimeAsync(3000);
 
       const cancelled = sender === 'owner';
       expect(select).toHaveBeenCalledTimes(cancelled ? 0 : 1);
-      expect(reply).toHaveBeenCalledOnce();
-      expect(reply).toHaveLastReturnedWith({
-        kind: 'lookup', field: 'institution', applied: !cancelled, ...(cancelled ? { cancelled } : {}),
-      });
+      expect(replies).toEqual([
+        { kind: 'lookup', field: 'institution', applied: !cancelled, ...(cancelled ? { cancelled } : {}) },
+      ]);
     } finally {
       window.close();
       vi.useRealTimers();
@@ -569,9 +597,8 @@ describe('Nexacro training binding', () => {
       connect(root);
       connect(reopened);
       startTrainingMain(frame);
-      const lookup = (form: HTMLElement) => form.dispatchEvent(new window.CustomEvent(requestEvent, {
-        bubbles: true, detail: JSON.stringify({ kind: 'lookup', field: 'institution', value: 'Sample Institute' }),
-      }));
+      const { send } = panelSide(page);
+      const lookup = (form: HTMLElement) => send({ kind: 'lookup', field: 'institution', value: 'Sample Institute' }, form);
 
       lookup(root);
       await vi.advanceTimersByTimeAsync(200);
@@ -601,11 +628,7 @@ describe('Nexacro training binding', () => {
         get_value: () => method, getInnerDataset: () => ({}), set_value: (code: string) => { method = code; },
       }).getClientRects = root.getClientRects;
       startTrainingMain(frame);
-      const replies: object[] = [];
-      root.addEventListener(responseEvent, event => replies.push(JSON.parse((event as CustomEvent<string>).detail)));
-      const send = (command: object) => root.dispatchEvent(new window.CustomEvent(requestEvent, {
-        bubbles: true, detail: JSON.stringify(command),
-      }));
+      const { send, replies } = panelSide(page);
       const select = { kind: 'select', field: 'learningMethod', value: 'NHRF0049N00020' };
       const listeners = vi.spyOn(doc, 'addEventListener');
 
@@ -634,17 +657,14 @@ describe('Nexacro training binding', () => {
   });
 
   it('answers a finished lookup before accepting the next command', async () => {
-    const { window, root, frame, bind } = activeFrame();
+    const page = activeFrame();
+    const { window, root, frame, bind } = page;
     let method = '';
     bind(root, 'cbo_edcFomCode', {
       get_value: () => method, getInnerDataset: () => ({}), set_value: (code: string) => { method = code; },
     }).getClientRects = root.getClientRects;
     startTrainingMain(frame);
-    const replies: { kind: string; applied: boolean }[] = [];
-    root.addEventListener(responseEvent, event => replies.push(JSON.parse((event as CustomEvent<string>).detail)));
-    const send = (command: object) => root.dispatchEvent(new window.CustomEvent(requestEvent, {
-      bubbles: true, detail: JSON.stringify(command),
-    }));
+    const { send, replies } = panelSide(page);
 
     send({ kind: 'lookup', field: 'institution', value: 'Sample Institute' });
     for (let turn = 0; turn < 20; turn++) {

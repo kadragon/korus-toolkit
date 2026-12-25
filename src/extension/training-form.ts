@@ -15,7 +15,7 @@ export const fieldSuffix = {
 
 export type FormField = keyof typeof fieldSuffix;
 export type FormValues = Partial<Record<FormField, string | number>>;
-export const lookupSuffix = {
+const lookupSuffix = {
   course: '_NHRHFA005_01_form',
   institution: '_NHRPFA007_01_form',
 } as const;
@@ -98,8 +98,12 @@ export function attachmentDialog(doc: Document): { dialog: HTMLElement; input: H
   return inputs.length === 1 ? { dialog: dialogs[0], input: inputs[0] } : undefined;
 }
 
+/** Visible popups that look up `field`. */
+export function lookupPopups(doc: Document, field: LookupField): HTMLElement[] {
+  return [...doc.querySelectorAll<HTMLElement>(`[id$="${lookupSuffix[field]}"]`)].filter(isVisible);
+}
+
 export function hasTrainingDialog(doc: Document): boolean {
   if (attachmentDialog(doc)) return true;
-  return Object.values(lookupSuffix).some(suffix =>
-    [...doc.querySelectorAll<HTMLElement>(`[id$="${suffix}"]`)].some(isVisible));
+  return (Object.keys(lookupSuffix) as LookupField[]).some(field => lookupPopups(doc, field).length > 0);
 }
