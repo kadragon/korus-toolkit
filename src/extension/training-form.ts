@@ -1,6 +1,6 @@
-import { KORUS_ORIGIN, trainingMenu } from './korus-menus';
+import { KORUS_ORIGIN } from './korus-menus';
 
-export const trainingRootSelector = `[id$="${trainingMenu.formSuffix}"]`;
+export const trainingRootSelector = '[id$="HRPFA1500101_NHRPFA013_01_form"]';
 export const attachmentControlSuffix = 'btn_attfgNo_search';
 
 export const fieldSuffix = {
