@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build --mode content && vite build --mode settings && vite build --mode background && vite build --mode training-main && vite build --mode training-attachment",
+    "build": "vite build --mode content-script && vite build --mode settings && vite build --mode background && vite build --mode training-main && vite build --mode training-attachment",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

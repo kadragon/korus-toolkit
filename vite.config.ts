@@ -2,9 +2,8 @@ import { readFileSync } from 'node:fs';
 import { Script } from 'node:vm';
 import { defineConfig } from 'vite';
 
-export default defineConfig(({ mode }) => {
-  const entry = mode === 'content' ? 'content-script' :
-    mode === 'training-main' || mode === 'training-attachment' || mode === 'background' ? mode : 'settings';
+/** Each build mode names the entry in src/extension that it builds. */
+export default defineConfig(({ mode: entry }) => {
   const classicScript = entry !== 'settings';
 
   return {
@@ -19,7 +18,7 @@ export default defineConfig(({ mode }) => {
           new Script(chunk.code, { filename: chunk.fileName });
         },
       },
-      mode === 'training-attachment' && {
+      entry === 'training-attachment' && {
         name: 'pdfjs-license',
         generateBundle() {
           this.emitFile({
@@ -31,12 +30,12 @@ export default defineConfig(({ mode }) => {
       },
     ],
     build: {
-      emptyOutDir: mode === 'content',
+      emptyOutDir: entry === 'content-script',
       modulePreload: classicScript ? false : undefined,
       rollupOptions: {
         input: `src/extension/${entry}.ts`,
         // PDF.js uses import.meta in its Node and optional rendering paths.
-        transform: mode === 'training-attachment' ? { define: { 'import.meta': '{}' } } : undefined,
+        transform: entry === 'training-attachment' ? { define: { 'import.meta': '{}' } } : undefined,
         output: {
           codeSplitting: classicScript ? false : undefined,
           format: classicScript ? 'iife' : undefined,
