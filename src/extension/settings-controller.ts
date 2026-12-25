@@ -1,10 +1,8 @@
 import { isPhraseEnabled, type PhraseSettings, type PhraseStore } from './settings-store';
 
 export interface SettingsView {
-  getPhrase(): string;
-  setPhrase(phrase: string): void;
-  getPlaceholder(): string;
-  setPlaceholder(placeholder: string): void;
+  getSettings(): PhraseSettings;
+  setSettings(settings: PhraseSettings): void;
   setStatus(message: string): void;
 }
 
@@ -16,9 +14,7 @@ export class SettingsController {
 
   public async load(): Promise<void> {
     try {
-      const settings = await this.store.load();
-      this.view.setPhrase(settings.phrase);
-      this.view.setPlaceholder(settings.placeholder);
+      this.view.setSettings(await this.store.load());
       this.view.setStatus('설정을 불러왔어요.');
     } catch {
       this.view.setStatus('설정을 불러오지 못했어요. 다시 시도해 주세요.');
@@ -26,10 +22,7 @@ export class SettingsController {
   }
 
   public async save(): Promise<void> {
-    const settings: PhraseSettings = {
-      phrase: this.view.getPhrase(),
-      placeholder: this.view.getPlaceholder(),
-    };
+    const settings = this.view.getSettings();
 
     try {
       await this.store.save(settings);
@@ -42,10 +35,11 @@ export class SettingsController {
   }
 
   public async clear(): Promise<void> {
+    const settings: PhraseSettings = { phrase: '', placeholder: '' };
+
     try {
-      await this.store.save({ phrase: '', placeholder: '' });
-      this.view.setPhrase('');
-      this.view.setPlaceholder('');
+      await this.store.save(settings);
+      this.view.setSettings(settings);
       this.view.setStatus('설정을 초기화했어요.');
     } catch {
       this.view.setStatus('설정을 초기화하지 못했어요. 다시 시도해 주세요.');

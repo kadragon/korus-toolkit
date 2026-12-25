@@ -11,19 +11,12 @@ class FakeView implements SettingsView {
   public placeholder = '';
   public status = '';
 
-  public getPhrase(): string {
-    return this.phrase;
+  public getSettings(): PhraseSettings {
+    return { phrase: this.phrase, placeholder: this.placeholder };
   }
 
-  public setPhrase(phrase: string): void {
+  public setSettings({ phrase, placeholder }: PhraseSettings): void {
     this.phrase = phrase;
-  }
-
-  public getPlaceholder(): string {
-    return this.placeholder;
-  }
-
-  public setPlaceholder(placeholder: string): void {
     this.placeholder = placeholder;
   }
 
