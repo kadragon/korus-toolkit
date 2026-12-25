@@ -1,10 +1,10 @@
 import type { TrainingCertificate } from './training-certificate';
 import { trainingPanelStyle } from './training-panel-style';
 import {
-  attachmentDialog, classifications, getTrainingRoot, hasTrainingDialog, registeredCourseInstitutions, requestEvent,
-  responseEvent,
-  type ClassificationField, type FormField, type FormValues, type LookupField, type TrainingCommand,
+  attachmentDialog, classifications, getTrainingRoot, hasTrainingDialog, registeredCourseInstitutions,
+  type ClassificationField, type FormValues, type LookupField,
 } from './training-form';
+import { onReply, requestReply, sendCommand, type TrainingReply } from './training-protocol';
 
 function formValues(certificate: TrainingCertificate): FormValues {
   const { begin, end, actual, recognized, content } = certificate;
@@ -15,38 +15,6 @@ function formValues(certificate: TrainingCertificate): FormValues {
     recognizedHours: recognized?.hours,
     recognizedMinutes: recognized?.minutes,
   };
-}
-
-function send(root: HTMLElement, command: TrainingCommand): void {
-  root.dispatchEvent(new root.ownerDocument.defaultView!.CustomEvent(requestEvent, {
-    bubbles: true, detail: JSON.stringify(command),
-  }));
-}
-
-function requestReply(root: HTMLElement, command: Extract<TrainingCommand, { kind: 'fill' | 'select' }>) {
-  let reply: ReturnType<typeof parseReply>;
-  const receive = (event: Event) => {
-    const response = parseReply(event);
-    if (response?.kind !== command.kind || (command.kind === 'select' &&
-      (response.field !== command.field || response.value !== command.value))) return;
-    reply = response;
-  };
-  root.addEventListener(responseEvent, receive);
-  try {
-    send(root, command);
-  } finally {
-    root.removeEventListener(responseEvent, receive);
-  }
-  return reply;
-}
-
-function parseReply(event: Event) {
-  try {
-    const detail = (event as CustomEvent<unknown>).detail;
-    return typeof detail === 'string' && detail.length < 4096 ? JSON.parse(detail) : undefined;
-  } catch {
-    return undefined;
-  }
 }
 
 const date = (value?: string) => value ? `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6)}` : '—';
@@ -126,7 +94,7 @@ export function openTrainingPanel(frame: Window, root: HTMLElement, onDismiss: (
   for (const field of Object.keys(classifications) as ClassificationField[]) {
     optionRows.append(classificationRow(field));
   }
-  root.addEventListener(responseEvent, onReply);
+  const stopReplies = onReply(root, settleLookup);
   doc.body.append(panel);
   refresh();
   return {
@@ -136,7 +104,7 @@ export function openTrainingPanel(frame: Window, root: HTMLElement, onDismiss: (
     refresh,
     cancelLookup,
     close() {
-      root.removeEventListener(responseEvent, onReply);
+      stopReplies();
       cancelLookup();
       panel.remove();
     },
@@ -151,7 +119,7 @@ export function openTrainingPanel(frame: Window, root: HTMLElement, onDismiss: (
   }
 
   function cancelLookup(): void {
-    if (lookup) send(root, { kind: 'cancel' });
+    if (lookup) sendCommand(root, { kind: 'cancel' });
   }
 
   function refresh(): void {
@@ -166,13 +134,12 @@ export function openTrainingPanel(frame: Window, root: HTMLElement, onDismiss: (
     if (dialogHint.hidden !== hintHidden) dialogHint.hidden = hintHidden;
   }
 
-  function onReply(event: Event): void {
-    const reply = parseReply(event);
-    if (!lookup || reply?.kind !== 'lookup' || reply.field !== lookup) return;
+  function settleLookup(reply: TrainingReply): void {
+    if (!lookup || reply.kind !== 'lookup' || reply.field !== lookup) return;
     const item = lookups[lookup];
     lookup = undefined;
     if (item) {
-      item.settled = reply.applied === true;
+      item.settled = reply.applied;
       item.status.textContent = item.settled ? '입력됨' : reply.field === 'course'
         ? '자동 입력 보류 · 코러스에서 직접 입력' : '자동 선택 보류 · 코러스 조회 창에서 확인';
     }
@@ -201,7 +168,7 @@ export function openTrainingPanel(frame: Window, root: HTMLElement, onDismiss: (
       button.setAttribute('aria-pressed', 'false');
       button.addEventListener('click', event => {
         if (!ready(event)) return;
-        const applied = requestReply(root, { kind: 'select', field, value })?.applied === true;
+        const applied = requestReply(root, { kind: 'select', field, value })?.applied ?? false;
         result.textContent = applied ? '' : '선택을 반영하지 못했습니다.';
         if (!applied) return;
         for (const item of buttons) {
@@ -262,7 +229,7 @@ export function openTrainingPanel(frame: Window, root: HTMLElement, onDismiss: (
       lookup = field;
       result.textContent = field === 'course' ? '입력 중…' : '조회 중…';
       refresh();
-      send(root, { kind: 'lookup', field, value, ...(search ? { search } : {}) });
+      sendCommand(root, { kind: 'lookup', field, value, ...(search ? { search } : {}) });
     });
     actions.append(button, copy);
     row.append(labelAndValue, actions, result);
@@ -273,8 +240,7 @@ export function openTrainingPanel(frame: Window, root: HTMLElement, onDismiss: (
 
   function applyCertificate(certificate: TrainingCertificate): void {
     const values = formValues(certificate);
-    const reply = requestReply(root, { kind: 'fill', values });
-    const applied: FormField[] = Array.isArray(reply?.applied) ? reply.applied : [];
+    const applied = requestReply(root, { kind: 'fill', values })?.applied ?? [];
     const fields = Object.values(values).filter(value => value !== undefined).length;
     status.textContent = fields ? `입력 ${applied.length}개 · 보류 ${fields - applied.length}개`
       : certificate.course || certificate.institution ? '입력할 항목을 확인하세요.' : '이수증에서 입력할 항목을 찾지 못했습니다.';

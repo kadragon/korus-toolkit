@@ -27,11 +27,12 @@ extension entry points -> KORUS integration adapters -> feature logic
 
 - `public/manifest.json` is the source Manifest V3 file copied into the build output.
 - `public/settings.html` is the extension-local options page copied into the build output.
-- `src/extension/content-script.ts` is the content-script entry point; it coordinates the observed new-composer and reply-composer lifecycles.
-- `src/extension/korus-new-composer.ts` is the KORUS integration adapter for the observed composer page states, visible body selector, and text-safe insertion operation.
+- `src/extension/content-script.ts` is the content-script entry point; it starts the composer observer on the new-composer and reply-composer pages.
+- `src/extension/korus-new-composer.ts` is the KORUS integration adapter for the observed composer page states, visible body selector, text-safe insertion operation, and the page changes that trigger it.
 - `src/extension/settings.ts` coordinates the options-page lifecycle; `settings-controller.ts` owns view-independent settings actions, and `settings-store.ts` owns the browser storage adapter.
 - `src/extension/training-attachment.ts` coordinates training form discovery, upload tracking, and PDF reading; `training-panel.ts` owns the result panel, its pending lookup, and its requests to the MAIN world script.
-- `src/extension/training-main.ts` is the MAIN world entry point; it validates requests and replies. `training-fields.ts` fills blank fields, selects classifications, and tracks which fields the user edited. `training-lookup.ts` drives the KORUS lookup popups and owns the pending lookup and its cancellation, and `nexacro-control.ts` reads values from Nexacro controls.
+- `src/extension/training-main.ts` is the MAIN world entry point; it runs each command on the visible training form and replies. `training-fields.ts` fills blank fields, selects classifications, and tracks which fields the user edited. `training-lookup.ts` drives the KORUS lookup popups and owns the pending lookup and its cancellation, and `nexacro-control.ts` reads values from Nexacro controls.
+- `src/extension/training-protocol.ts` owns the messages between the isolated and MAIN world training scripts: event names, encoding, validation, and matching replies to commands. `training-form.ts` holds the form's identifiers and finds the form and its dialogs.
 - `src/extension/background.ts` handles toolbar clicks and opens the selected destination from `src/extension/korus-menus.ts`.
 - `src/extension/*.test.ts` contains sanitized extension-boundary tests.
 - `vite.config.ts` builds the settings module and the standalone classic extension scripts, including the background service worker.

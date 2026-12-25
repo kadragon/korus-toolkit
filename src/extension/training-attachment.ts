@@ -2,8 +2,9 @@ import { readTrainingPdf } from './training-pdf';
 import { openTrainingPanel, type TrainingPanel } from './training-panel';
 import {
   attachmentControlSuffix, attachmentDialog, formControl, getTrainingRoot, getVisibleTrainingRoot, isTrainingContext,
-  trainingRootSelector, uploadCompleteEvent, uploadFileKey,
+  trainingRootSelector,
 } from './training-form';
+import { onUploadConfirmed, uploadFileKey } from './training-protocol';
 
 /** Adds a file, replacing an earlier selection of the same one. */
 function withFile(files: File[], file: File): File[] {
@@ -137,17 +138,8 @@ export function observeTrainingAttachment(
     for (const file of popup.input.files ?? []) armed.selected = withFile(armed.selected, file);
   }, true);
 
-  doc.addEventListener(uploadCompleteEvent, event => {
-    if (!armed || event.target !== armed.root || getTrainingRoot(frame) !== armed.root) return;
-    const detail = (event as CustomEvent<unknown>).detail;
-    if (typeof detail !== 'string' || detail.length > 32768) return;
-    let keys: unknown;
-    try {
-      keys = JSON.parse(detail);
-    } catch {
-      return;
-    }
-    if (!Array.isArray(keys) || !keys.every(key => typeof key === 'string')) return;
+  onUploadConfirmed(doc, (keys, target) => {
+    if (!armed || target !== armed.root || getTrainingRoot(frame) !== armed.root) return;
     for (const key of keys) {
       // A confirmation carries no more than the key. Files that share it all count, so the panel asks instead of guessing.
       for (const file of armed.selected.filter(file => uploadFileKey(file) === key)) {
@@ -155,7 +147,7 @@ export function observeTrainingAttachment(
       }
       armed.selected = armed.selected.filter(file => uploadFileKey(file) !== key);
     }
-  }, true);
+  });
 
   async function analyzeFiles(root: HTMLElement, files: File[]) {
     clearPanel();

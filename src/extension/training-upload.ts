@@ -1,4 +1,5 @@
-import { attachmentDialog, getTrainingRoot, uploadCompleteEvent, uploadFileKey } from './training-form';
+import { attachmentDialog, getTrainingRoot } from './training-form';
+import { confirmUpload, uploadFileKey } from './training-protocol';
 
 type UploadResult = { success?: boolean; rows?: { attfgNo?: string } };
 type UploadSettings = { url?: string; type?: string; data?: unknown };
@@ -38,7 +39,7 @@ export function observeTrainingUpload(frame: Window): void {
     requests.delete(request);
     if (!accepted || accepted.root !== getTrainingRoot(frame) || attachmentDialog(doc)?.dialog !== accepted.dialog ||
       result?.success === false || typeof result?.rows?.attfgNo !== 'string' || !result.rows.attfgNo.trim()) return;
-    accepted.root.dispatchEvent(new view.CustomEvent(uploadCompleteEvent, { detail: JSON.stringify(accepted.keys) }));
+    confirmUpload(accepted.root, accepted.keys);
   };
 
   doc.addEventListener('change', event => {

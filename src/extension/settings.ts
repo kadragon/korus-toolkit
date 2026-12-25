@@ -18,12 +18,9 @@ const clearButton = requiredElement<HTMLButtonElement>('#clear-button');
 const status = requiredElement<HTMLElement>('#settings-status');
 
 const view: SettingsView = {
-  getPhrase: () => phraseInput.value,
-  setPhrase: (phrase) => {
+  getSettings: () => ({ phrase: phraseInput.value, placeholder: placeholderInput.value }),
+  setSettings: ({ phrase, placeholder }) => {
     phraseInput.value = phrase;
-  },
-  getPlaceholder: () => placeholderInput.value,
-  setPlaceholder: (placeholder) => {
     placeholderInput.value = placeholder;
   },
   setStatus: (message) => {
