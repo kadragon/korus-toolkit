@@ -117,33 +117,28 @@ function validField(field: FormField, value: unknown): boolean {
 }
 
 export function decodeCommand(detail: unknown): TrainingCommand | undefined {
-  if (typeof detail !== 'string' || detail.length > 4096) return undefined;
-  try {
-    const command = JSON.parse(detail);
-    if (!command || typeof command !== 'object') return undefined;
-    if (command.kind === 'cancel') return { kind: 'cancel' };
-    if (command.kind === 'lookup' && (command.field === 'course' || command.field === 'institution') &&
-      validText(command.value, command.field === 'course' ? 200 : 100)) {
-      const search = command.field === 'course' && command.search === true;
-      return { kind: 'lookup', field: command.field, value: command.value, ...(search ? { search } : {}) };
-    }
-    if (command.kind === 'select' && typeof command.field === 'string' && Object.hasOwn(classifications, command.field)) {
-      const field = command.field as ClassificationField;
-      const value: unknown = command.value;
-      if (typeof value === 'string' && classifications[field].options.some(([, code]) => code === value)) {
-        return { kind: 'select', field, value };
-      }
-    }
-    if (command.kind !== 'fill' || !command.values || typeof command.values !== 'object' ||
-      Array.isArray(command.values)) return undefined;
-    const values: FormValues = {};
-    for (const [field, value] of Object.entries(command.values)) {
-      const key = field as FormField;
-      if (!Object.hasOwn(fieldSuffix, field) || !validField(key, value)) return undefined;
-      values[key] = value as string | number;
-    }
-    return { kind: 'fill', values };
-  } catch {
-    return undefined;
+  const command = parseDetail(detail, 4096);
+  if (!command) return undefined;
+  if (command.kind === 'cancel') return { kind: 'cancel' };
+  if (command.kind === 'lookup' && (command.field === 'course' || command.field === 'institution') &&
+    validText(command.value, command.field === 'course' ? 200 : 100)) {
+    const search = command.field === 'course' && command.search === true;
+    return { kind: 'lookup', field: command.field, value: command.value, ...(search ? { search } : {}) };
   }
+  if (command.kind === 'select' && typeof command.field === 'string' && Object.hasOwn(classifications, command.field)) {
+    const field = command.field as ClassificationField;
+    const value: unknown = command.value;
+    if (typeof value === 'string' && classifications[field].options.some(([, code]) => code === value)) {
+      return { kind: 'select', field, value };
+    }
+  }
+  if (command.kind !== 'fill' || !command.values || typeof command.values !== 'object' ||
+    Array.isArray(command.values)) return undefined;
+  const values: FormValues = {};
+  for (const [field, value] of Object.entries(command.values)) {
+    const key = field as FormField;
+    if (!Object.hasOwn(fieldSuffix, field) || !validField(key, value)) return undefined;
+    values[key] = value as string | number;
+  }
+  return { kind: 'fill', values };
 }

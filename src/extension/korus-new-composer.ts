@@ -63,10 +63,6 @@ function findComposerPage({ origin, pathname }: PageLocation) {
   return origin === KORUS_ORIGIN ? composerPages.find((page) => page.pathname === pathname) : undefined;
 }
 
-export function isComposerPage(pageLocation: PageLocation): boolean {
-  return findComposerPage(pageLocation) !== undefined;
-}
-
 function isVisible(element: HTMLElement): boolean {
   if (element.hidden || element.getAttribute('aria-hidden') === 'true') {
     return false;
@@ -237,13 +233,16 @@ export async function prefillComposer(
   return insertPhraseOnce(body, resolvedPhrase);
 }
 
-/** Prefills the composer as soon as its body and any recipient it needs are ready, then stops observing. */
+/**
+ * Prefills the composer as soon as its body and any recipient it needs are ready, then stops observing.
+ * Does nothing on a page that is not a composer.
+ */
 export function observeComposer(
   store: PhraseStore,
   pageDocument: Document,
   pageLocation: PageLocation,
 ): MutationObserver | undefined {
-  if (!pageDocument.body || typeof MutationObserver === 'undefined') {
+  if (!findComposerPage(pageLocation) || !pageDocument.body || typeof MutationObserver === 'undefined') {
     return undefined;
   }
 

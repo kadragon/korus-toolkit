@@ -6,7 +6,6 @@ import {
   findComposerBody,
   findFirstRecipient,
   insertPhraseOnce,
-  isComposerPage,
   observeComposer,
   prefillComposer,
   RANK_PLACEHOLDER,
@@ -84,7 +83,6 @@ describe('KORUS new composer contract', () => {
   it('recognizes only the exact origin, path, marker, and unique visible body', () => {
     const body = installFixture();
 
-    expect(isComposerPage(matchingPage)).toBe(true);
     expect(findComposerBody(document, matchingPage)).toBe(body);
     expect(
       findComposerBody(document, {
@@ -106,7 +104,6 @@ describe('KORUS new composer contract', () => {
   it('recognizes the observed reply path only with its exact title and unique visible body', () => {
     const body = installReplyFixture();
 
-    expect(isComposerPage(matchingReplyPage)).toBe(true);
     expect(findComposerBody(document, matchingReplyPage)).toBe(body);
 
     document.title = '다른 화면';

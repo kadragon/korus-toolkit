@@ -256,6 +256,15 @@ describe('Nexacro training binding', () => {
       .toEqual({ kind: 'lookup', field: 'institution', value: '가상' });
   });
 
+  it('ignores a command that is not readable event data', () => {
+    const cancel = JSON.stringify({ kind: 'cancel' });
+    expect(decodeCommand(cancel.padEnd(4096))).toEqual({ kind: 'cancel' });
+    for (const detail of [
+      cancel.padEnd(4097), { kind: 'cancel' }, undefined, '{', 'null', '1', '"cancel"', '[]', '{"kind":"other"}',
+      '{"kind":"fill"}', '{"kind":"fill","values":null}', '{"kind":"fill","values":[]}', '{"kind":"fill","values":"1"}',
+    ]) expect(decodeCommand(detail)).toBeUndefined();
+  });
+
   it('requires a unique visible native file dialog, matching title and input signature', () => {
     const { window } = new JSDOM(`
       <div class="ui-dialog" role="dialog" aria-labelledby="title">

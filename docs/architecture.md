@@ -27,7 +27,7 @@ extension entry points -> KORUS integration adapters -> feature logic
 
 - `public/manifest.json` is the source Manifest V3 file copied into the build output.
 - `public/settings.html` is the extension-local options page copied into the build output.
-- `src/extension/content-script.ts` is the content-script entry point; it starts the composer observer on the new-composer and reply-composer pages.
+- `src/extension/content-script.ts` is the content-script entry point; it starts the composer observer, which acts only on the new-composer and reply-composer pages.
 - `src/extension/korus-new-composer.ts` is the KORUS integration adapter for the observed composer page states, visible body selector, text-safe insertion operation, and the page changes that trigger it.
 - `src/extension/settings.ts` coordinates the options-page lifecycle; `settings-controller.ts` owns view-independent settings actions, and `settings-store.ts` owns the browser storage adapter.
 - `src/extension/training-attachment.ts` coordinates training form discovery, upload tracking, and PDF reading; `training-panel.ts` owns the result panel, its pending lookup, and its requests to the MAIN world script.
