@@ -4,16 +4,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   findComposerBody,
-  findFirstRecipientName,
+  findFirstRecipient,
   insertPhraseOnce,
   isComposerPage,
-  isNewComposerPage,
-  isReplyComposerPage,
   observeComposer,
   prefillComposer,
   RANK_PLACEHOLDER,
   RECIPIENT_PLACEHOLDER,
-  REPLY_COMPOSER_PATH,
   resolvePhrase,
   type PageLocation,
 } from './korus-new-composer';
@@ -26,7 +23,7 @@ const matchingPage: PageLocation = {
 
 const matchingReplyPage: PageLocation = {
   origin: 'https://knue.korus.ac.kr',
-  pathname: REPLY_COMPOSER_PATH,
+  pathname: '/bms/wcm/bizAnswerView.do',
 };
 
 function markVisible(selector: string): void {
@@ -87,7 +84,6 @@ describe('KORUS new composer contract', () => {
   it('recognizes only the exact origin, path, marker, and unique visible body', () => {
     const body = installFixture();
 
-    expect(isNewComposerPage(matchingPage)).toBe(true);
     expect(isComposerPage(matchingPage)).toBe(true);
     expect(findComposerBody(document, matchingPage)).toBe(body);
     expect(
@@ -110,8 +106,6 @@ describe('KORUS new composer contract', () => {
   it('recognizes the observed reply path only with its exact title and unique visible body', () => {
     const body = installReplyFixture();
 
-    expect(isNewComposerPage(matchingReplyPage)).toBe(false);
-    expect(isReplyComposerPage(matchingReplyPage)).toBe(true);
     expect(isComposerPage(matchingReplyPage)).toBe(true);
     expect(findComposerBody(document, matchingReplyPage)).toBe(body);
 
@@ -119,6 +113,13 @@ describe('KORUS new composer contract', () => {
     expect(findComposerBody(document, matchingReplyPage)).toBeNull();
     document.title = '메일쓰기!';
     expect(findComposerBody(document, matchingReplyPage)).toBeNull();
+  });
+
+  it('does not accept the page marker of the other composer', () => {
+    installFixture();
+    expect(findComposerBody(document, matchingReplyPage)).toBeNull();
+    installReplyFixture();
+    expect(findComposerBody(document, matchingPage)).toBeNull();
   });
 
   it('recognizes the observed popup title cell without counting its table ancestor', () => {
@@ -180,7 +181,7 @@ describe('KORUS new composer contract', () => {
     addRecipient('홍길동');
     addRecipient('김철수');
 
-    expect(findFirstRecipientName(document)).toBe('홍길동');
+    expect(findFirstRecipient(document)?.name).toBe('홍길동');
     expect(resolvePhrase(document, `안녕하세요. ${RECIPIENT_PLACEHOLDER}님.`)).toBe(
       '안녕하세요. 홍길동님.',
     );
@@ -200,6 +201,19 @@ describe('KORUS new composer contract', () => {
     expect(resolvePhrase(document, `안녕하세요, ${RANK_PLACEHOLDER}.`, '  ')).toBeNull();
   });
 
+  it.each([
+    { source: 'its text when it has no value fields', value: 'synthetic-id', text: '홍길동 / 전산원 / 전산주사', honorific: '팀장님' },
+    { source: 'its text when the value field is empty', value: '홍길동 / 전산원 / ', text: '홍길동 / 전산원 / 전산주사', honorific: '팀장님' },
+    { source: 'its value before its text', value: '홍길동 / 전산원 / 전산서기', text: '홍길동 / 전산원 / 전산주사', honorific: '선생님' },
+    { source: 'an empty field', value: 'synthetic-id', text: '홍길동 / 전산원 / ', honorific: '선생님' },
+    { source: 'no field yet', value: 'synthetic-id', text: '홍길동 / 전산원', honorific: null },
+  ])('reads the recipient position from $source', ({ value, text, honorific }) => {
+    installFixture();
+    Object.assign(addRecipient('홍길동'), { value, text });
+    expect(resolvePhrase(document, RANK_PLACEHOLDER, '선생님')).toBe(honorific);
+    expect(resolvePhrase(document, RANK_PLACEHOLDER, '연구사님')).toBe('연구사님');
+  });
+
   it('reads the recipient name from KORUS option metadata', () => {
     installFixture();
     const recipientList = document.querySelector<HTMLSelectElement>('#selectrcvuser')!;
@@ -210,10 +224,10 @@ describe('KORUS new composer contract', () => {
     recipientList.append(option);
 
     option.textContent = 'Unverified label';
-    expect(findFirstRecipientName(document)).toBeNull();
+    expect(findFirstRecipient(document)).toBeNull();
 
     option.textContent = '홍길동 / 정보전산원 / 전산주사 / 미열람 / 수신';
-    expect(findFirstRecipientName(document)).toBe('홍길동');
+    expect(findFirstRecipient(document)?.name).toBe('홍길동');
   });
 
   it('waits for the first recognized recipient while its username is blank', () => {
@@ -221,10 +235,10 @@ describe('KORUS new composer contract', () => {
     const first = addRecipient(' ');
     addRecipient('Second');
 
-    expect(findFirstRecipientName(document)).toBeNull();
+    expect(findFirstRecipient(document)).toBeNull();
 
     first.setAttribute('username', ' First ');
-    expect(findFirstRecipientName(document)).toBe('First');
+    expect(findFirstRecipient(document)?.name).toBe('First');
   });
 
   it('waits for the first recipient before inserting a placeholder phrase', async () => {
