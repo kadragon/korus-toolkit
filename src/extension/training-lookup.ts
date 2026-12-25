@@ -1,4 +1,6 @@
-import { empty, isBlank, linkedControl, modelValue, type LoadHandler, type LookupDataset } from './nexacro-control';
+import {
+  empty, isBlank, linkedControl, modelValue, type LinkedControl, type LoadHandler, type LookupDataset,
+} from './nexacro-control';
 import {
   attachmentDialog, formControl, getTrainingRoot, hasTrainingDialog, isVisible, lookupSuffix, type LookupField,
 } from './training-form';
@@ -27,13 +29,18 @@ async function waitFor<T>(read: () => T | undefined, active: () => boolean, time
   return undefined;
 }
 
+function searchControls(popup: HTMLElement, field: LookupField) {
+  return {
+    query: linkedControl(formControl(popup, lookups[field].field)),
+    button: linkedControl(formControl(popup, lookups[field].search)),
+    grid: linkedControl(formControl(popup, 'grd_list')),
+  };
+}
+
 async function search(
   popup: HTMLElement, field: LookupField, term: string, signal: AbortSignal,
 ): Promise<LookupDataset | undefined> {
-  const config = lookups[field];
-  const query = linkedControl(formControl(popup, config.field));
-  const button = linkedControl(formControl(popup, config.search));
-  const grid = linkedControl(formControl(popup, 'grd_list'));
+  const { query, button, grid } = searchControls(popup, field);
   const dataset = grid?.getBindDataset?.();
   if (!query?.set_value || !button?.click || !grid || !dataset ||
     typeof dataset.addEventHandler !== 'function' || typeof dataset.removeEventHandler !== 'function' ||
@@ -80,13 +87,14 @@ function resultCells(popup: HTMLElement, field: LookupField): HTMLElement[] {
   return [...popup.querySelectorAll<HTMLElement>(`[id^="${prefix}"][id$="${suffix}"]`)].filter(isVisible);
 }
 
-interface InstitutionRow {
-  count: number;
+/** A loaded row that holds the searched name, with whatever else its lookup can compare on the screen. */
+interface ResultRow {
   index: number;
-  code: string;
+  count?: number;
+  code?: string;
 }
 
-function findInstitutionRow(dataset: LookupDataset, name: string): InstitutionRow | undefined {
+function findInstitutionRow(_popup: HTMLElement, dataset: LookupDataset, name: string): ResultRow | undefined {
   if (typeof dataset.getRowCount !== 'function' || typeof dataset.getColumn !== 'function') return undefined;
   const count = dataset.getRowCount();
   if (!Number.isSafeInteger(count) || count < 1) return undefined;
@@ -105,7 +113,7 @@ function findInstitutionRow(dataset: LookupDataset, name: string): InstitutionRo
 }
 
 function institutionResultCell(
-  popup: HTMLElement, name: string, { count, index, code }: InstitutionRow,
+  popup: HTMLElement, _dataset: LookupDataset, name: string, { count, index, code }: ResultRow,
 ): HTMLElement | undefined {
   const cells = resultCells(popup, 'institution');
   if (cells.length !== count) return undefined;
@@ -118,23 +126,18 @@ function institutionResultCell(
 }
 
 function readyLookup(popup: HTMLElement, field: LookupField): boolean {
-  const config = lookups[field];
-  const query = linkedControl(formControl(popup, config.field));
-  const search = linkedControl(formControl(popup, config.search));
-  const grid = linkedControl(formControl(popup, 'grd_list'));
-  return !!query?.set_value && !!search?.click && !!grid?.getBindDataset?.();
+  const { query, button, grid } = searchControls(popup, field);
+  return !!query?.set_value && !!button?.click && !!grid?.getBindDataset?.();
 }
 
 /** Whether the popup still shows the results that `dataset` loaded for `term`. */
 function showsResults(popup: HTMLElement, field: LookupField, term: string, dataset: LookupDataset): boolean {
-  const query = linkedControl(formControl(popup, lookups[field].field));
-  const grid = linkedControl(formControl(popup, 'grd_list'));
+  const { query, grid } = searchControls(popup, field);
   return !!query && modelValue(query) === term && grid?.getBindDataset?.() === dataset;
 }
 
-/** Reads the loaded rows, because the painted cells can still show an earlier list. */
-function findCourseRow(popup: HTMLElement, dataset: LookupDataset, name: string): number | undefined {
-  const grid = linkedControl(formControl(popup, 'grd_list'));
+function findCourseRow(popup: HTMLElement, dataset: LookupDataset, name: string): ResultRow | undefined {
+  const { grid } = searchControls(popup, 'course');
   if (typeof dataset.getRowCount !== 'function' || typeof grid?.getCellText !== 'function') return undefined;
   const count = dataset.getRowCount();
   let index: number | undefined;
@@ -144,8 +147,22 @@ function findCourseRow(popup: HTMLElement, dataset: LookupDataset, name: string)
     if (index !== undefined) return undefined;
     index = row;
   }
-  return index;
+  return index === undefined ? undefined : { index };
 }
+
+function courseResultCell(
+  popup: HTMLElement, dataset: LookupDataset, name: string, { index }: ResultRow,
+): HTMLElement | undefined {
+  // With only a name to compare, a cell of an earlier list can look right. Wait until the loaded row agrees too.
+  if (findCourseRow(popup, dataset, name)?.index !== index) return undefined;
+  const id = resultCellId(popup, index, lookups.course.col);
+  return resultCells(popup, 'course').find(cell => cell.id === id && normalizeName(cell.textContent ?? '') === name);
+}
+
+const results = {
+  course: { findRow: findCourseRow, findCell: courseResultCell },
+  institution: { findRow: findInstitutionRow, findCell: institutionResultCell },
+} as const;
 
 function selectRow(cell: HTMLElement, double: boolean): void {
   const target = cell.firstElementChild ?? cell;
@@ -198,6 +215,39 @@ async function enterCourse(popup: HTMLElement, value: string, active: () => bool
   return true;
 }
 
+/**
+ * Searches the open popup and selects the only row named `value`. The row comes from the results this search
+ * loaded, and is selected only while its painted cell matches it. With `confirm`, one click selects the row and
+ * `confirm` accepts it. Otherwise a double click does both.
+ */
+async function selectResult(
+  popup: HTMLElement, field: LookupField, value: string, active: () => boolean, signal: AbortSignal,
+  confirm?: LinkedControl,
+): Promise<boolean> {
+  const { findRow, findCell } = results[field];
+  const dataset = await search(popup, field, value, signal);
+  if (!dataset || !active()) return false;
+  const name = normalizeName(value);
+  const expected = findRow(popup, dataset, name);
+  if (!expected) return false;
+  const shown = () => active() && showsResults(popup, field, value, dataset);
+  const readCell = () => findCell(popup, dataset, name, expected);
+  // The bound dataset loads before Nexacro paints its result cells.
+  const cell = await waitFor(readCell, shown);
+  const unchanged = () => {
+    if (!shown()) return false;
+    const row = findRow(popup, dataset, name);
+    return row?.index === expected.index && row.count === expected.count && row.code === expected.code &&
+      readCell() === cell;
+  };
+  if (!cell || !unchanged()) return false;
+  selectRow(cell, !confirm);
+  if (!confirm) return true;
+  if (!unchanged()) return false;
+  confirm.click!();
+  return true;
+}
+
 async function searchCourse(
   popup: HTMLElement, value: string, active: () => boolean, signal: AbortSignal,
 ): Promise<boolean> {
@@ -208,44 +258,14 @@ async function searchCourse(
     return listed && readyLookup(popup, 'course') && control?.click ? control : undefined;
   }, active, 6000);
   if (!confirm || !active()) return false;
-  const dataset = await search(popup, 'course', value, signal);
-  if (!dataset || !active()) return false;
-  const name = normalizeName(value);
-  const expected = findCourseRow(popup, dataset, name);
-  if (expected === undefined) return false;
-  const resultActive = () => active() && showsResults(popup, 'course', value, dataset);
-  const readCell = () => {
-    if (findCourseRow(popup, dataset, name) !== expected) return undefined;
-    const id = resultCellId(popup, expected, lookups.course.col);
-    return resultCells(popup, 'course').find(cell => cell.id === id && normalizeName(cell.textContent ?? '') === name);
-  };
-  const cell = await waitFor(readCell, resultActive);
-  if (!cell || !resultActive()) return false;
-  selectRow(cell, false);
-  if (!resultActive() || readCell() !== cell) return false;
-  confirm.click!();
-  return true;
+  return selectResult(popup, 'course', value, active, signal, confirm);
 }
 
 async function pickInstitution(
   popup: HTMLElement, value: string, active: () => boolean, signal: AbortSignal,
 ): Promise<boolean> {
   if (!await waitFor(() => readyLookup(popup, 'institution') ? true : undefined, active, 6000)) return false;
-  const dataset = await search(popup, 'institution', value, signal);
-  if (!dataset || !active()) return false;
-  const name = normalizeName(value);
-  const expected = findInstitutionRow(dataset, name);
-  if (!expected) return false;
-  const resultActive = () => active() && showsResults(popup, 'institution', value, dataset);
-  // The bound dataset loads before Nexacro paints its result cells.
-  const readCell = () => institutionResultCell(popup, name, expected);
-  const cell = await waitFor(readCell, resultActive);
-  if (!cell || !resultActive()) return false;
-  const current = findInstitutionRow(dataset, name);
-  if (current?.index !== expected.index || current.count !== expected.count || current.code !== expected.code ||
-    readCell() !== cell) return false;
-  selectRow(cell, true);
-  return true;
+  return selectResult(popup, 'institution', value, active, signal);
 }
 
 export interface LookupRequest {

@@ -317,7 +317,7 @@ describe('Nexacro training binding', () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['fresh', 'stale', 'ambiguous'] as const)('selects only a unique fresh institution row (%s)', async outcome => {
+  it.each(['fresh', 'stale', 'ambiguous', 'reloaded'] as const)('selects only a unique fresh institution row (%s)', async outcome => {
     vi.useFakeTimers();
     const { window, doc, root, frame, bind } = activeFrame();
     try {
@@ -364,7 +364,9 @@ describe('Nexacro training binding', () => {
       const result = runLookup(frame, root, { field: 'institution', value: name });
       await vi.advanceTimersByTimeAsync(200);
       expect(select).not.toHaveBeenCalled();
-      if (outcome === 'fresh') renderedCode.textContent = code;
+      if (outcome === 'fresh' || outcome === 'reloaded') renderedCode.textContent = code;
+      // The rows changed again, but the cells still show the earlier ones.
+      if (outcome === 'reloaded') rows[0].edcInsttCode = 'fixture-other';
       await vi.advanceTimersByTimeAsync(3000);
 
       expect(await result).toEqual({ applied: outcome === 'fresh', cancelled: false });
@@ -414,7 +416,7 @@ describe('Nexacro training binding', () => {
     expect(saved).toBe('가상 과정명');
   });
 
-  it.each(['unique', 'missing', 'ambiguous'] as const)('judges a searched course only on its refreshed results (%s)', async outcome => {
+  it.each(['unique', 'missing', 'ambiguous', 'reloaded'] as const)('judges a searched course only on its refreshed results (%s)', async outcome => {
     vi.useFakeTimers();
     const { window, doc, root, frame, bind } = activeFrame();
     try {
@@ -441,7 +443,10 @@ describe('Nexacro training binding', () => {
             getClientRects: root.getClientRects,
             getBoundingClientRect: () => new window.DOMRect(0, 0, 100, 20),
           });
-          cell.addEventListener('click', () => { selected = text; });
+          cell.addEventListener('click', () => {
+            selected = text;
+            if (outcome === 'reloaded') rows = ['가상 다른 과정'];
+          });
           popup.append(cell);
         });
       };
@@ -457,7 +462,7 @@ describe('Nexacro training binding', () => {
       bind(popup, 'grd_list', { getBindDataset: () => dataset, getCellText: (row: number) => rows[row] });
       const direct = vi.fn();
       bind(popup, 'edt_inputCrsecNm', { set_value: direct }).append(doc.createElement('input'));
-      const refreshed = { unique: [name], missing: [], ambiguous: [name, name] }[outcome];
+      const refreshed = { unique: [name], missing: [], ambiguous: [name, name], reloaded: [name] }[outcome];
       const search = vi.fn(() => { load(refreshed, 400); });
       bind(popup, 'View_VM00024466_btn_0', { click: search });
       const confirm = vi.fn(() => { saved = selected; popup.remove(); });
@@ -472,6 +477,7 @@ describe('Nexacro training binding', () => {
       expect(direct).not.toHaveBeenCalled();
       expect(confirm).toHaveBeenCalledTimes(outcome === 'unique' ? 1 : 0);
       expect(saved).toBe(outcome === 'unique' ? name : '');
+      expect(selected).toBe(outcome === 'unique' || outcome === 'reloaded' ? name : '');
     } finally {
       window.close();
       vi.useRealTimers();
