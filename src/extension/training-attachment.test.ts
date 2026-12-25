@@ -2,10 +2,10 @@ import { JSDOM } from 'jsdom';
 import { expect, it, vi } from 'vitest';
 import { observeTrainingAttachment } from './training-attachment';
 import type { TrainingCertificate } from './training-certificate';
+import { trainingRootSelector } from './training-form';
 import {
-  decodeCommand, requestEvent, responseEvent, trainingRootSelector, uploadCompleteEvent, uploadFileKey,
-  type TrainingCommand,
-} from './training-form';
+  decodeCommand, requestEvent, responseEvent, uploadCompleteEvent, uploadFileKey, type TrainingCommand,
+} from './training-protocol';
 
 const trainingRootId = 'alternate_FrameSet4_HRPFA1500101_NHRPFA013_01_form';
 const attachmentButtonId = trainingRootId + '_div_url_btn_attfgNo_search';

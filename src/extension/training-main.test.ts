@@ -4,9 +4,9 @@ import { createTrainingFields } from './training-fields';
 import { createTrainingLookup, type LookupOutcome, type LookupRequest } from './training-lookup';
 import { startTrainingMain } from './training-main';
 import {
-  attachmentDialog, decodeCommand, fieldSuffix, getTrainingRoot, requestEvent, responseEvent,
-  uploadCompleteEvent, uploadFileKey, type FormField, type FormValues,
+  attachmentDialog, fieldSuffix, getTrainingRoot, type FormField, type FormValues,
 } from './training-form';
+import { decodeCommand, requestEvent, responseEvent, uploadCompleteEvent, uploadFileKey } from './training-protocol';
 
 const trainingRootId = 'mainframe_FrameSet0_HRPFA1500101_NHRPFA013_01_form';
 

@@ -1,16 +1,7 @@
 import { KORUS_ORIGIN, trainingMenu } from './korus-menus';
-import { compactDate } from './training-date';
 
 export const trainingRootSelector = `[id$="${trainingMenu.formSuffix}"]`;
 export const attachmentControlSuffix = 'btn_attfgNo_search';
-
-export const requestEvent = 'korus-toolkit:training-request';
-export const responseEvent = 'korus-toolkit:training-response';
-export const uploadCompleteEvent = 'korus-toolkit:training-upload-complete';
-
-export function uploadFileKey(file: Pick<File, 'name' | 'size'>): string {
-  return JSON.stringify([file.name, file.size]);
-}
 
 export const fieldSuffix = {
   begin: 'cal_edcBeginDe',
@@ -64,12 +55,6 @@ export const classifications = {
 } as const;
 export type ClassificationField = keyof typeof classifications;
 
-export type TrainingCommand =
-  | { kind: 'fill'; values: FormValues }
-  | { kind: 'lookup'; field: LookupField; value: string; search?: true }
-  | { kind: 'select'; field: ClassificationField; value: string }
-  | { kind: 'cancel' };
-
 export function isTrainingContext(frame: Window): boolean {
   try {
     const top = frame.top;
@@ -117,51 +102,4 @@ export function hasTrainingDialog(doc: Document): boolean {
   if (attachmentDialog(doc)) return true;
   return Object.values(lookupSuffix).some(suffix =>
     [...doc.querySelectorAll<HTMLElement>(`[id$="${suffix}"]`)].some(isVisible));
-}
-
-function validText(value: unknown, max: number): value is string {
-  return typeof value === 'string' && value.trim() === value && value.length > 0 &&
-    value.length <= max && !/[\p{Cc}\p{Cf}]/u.test(value);
-}
-
-function validField(field: FormField, value: unknown): boolean {
-  if (field === 'content') return validText(value, 1000);
-  if (field === 'begin' || field === 'end') {
-    if (typeof value !== 'string' || !/^\d{8}$/u.test(value)) return false;
-    return compactDate(value.slice(0, 4), value.slice(4, 6), value.slice(6)) === value;
-  }
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 &&
-    value <= (field.endsWith('Minutes') ? 59 : 999);
-}
-
-export function decodeCommand(detail: unknown): TrainingCommand | undefined {
-  if (typeof detail !== 'string' || detail.length > 4096) return undefined;
-  try {
-    const command = JSON.parse(detail);
-    if (!command || typeof command !== 'object') return undefined;
-    if (command.kind === 'cancel') return { kind: 'cancel' };
-    if (command.kind === 'lookup' && (command.field === 'course' || command.field === 'institution') &&
-      validText(command.value, command.field === 'course' ? 200 : 100)) {
-      const search = command.field === 'course' && command.search === true;
-      return { kind: 'lookup', field: command.field, value: command.value, ...(search ? { search } : {}) };
-    }
-    if (command.kind === 'select' && typeof command.field === 'string' && Object.hasOwn(classifications, command.field)) {
-      const field = command.field as ClassificationField;
-      const value: unknown = command.value;
-      if (typeof value === 'string' && classifications[field].options.some(([, code]) => code === value)) {
-        return { kind: 'select', field, value };
-      }
-    }
-    if (command.kind !== 'fill' || !command.values || typeof command.values !== 'object' ||
-      Array.isArray(command.values)) return undefined;
-    const values: FormValues = {};
-    for (const [field, value] of Object.entries(command.values)) {
-      const key = field as FormField;
-      if (!Object.hasOwn(fieldSuffix, field) || !validField(key, value)) return undefined;
-      values[key] = value as string | number;
-    }
-    return { kind: 'fill', values };
-  } catch {
-    return undefined;
-  }
 }
