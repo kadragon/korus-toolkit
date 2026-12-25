@@ -1,12 +1,8 @@
-import { isComposerPage, observeComposer } from './korus-new-composer';
+import { observeComposer } from './korus-new-composer';
 import { createPhraseStore, type PhraseStore } from './settings-store';
 
 export function startContentScript(): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return;
-  }
-
-  if (!isComposerPage(window.location) || !document.body) {
     return;
   }
 
