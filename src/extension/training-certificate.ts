@@ -111,8 +111,9 @@ export function parseTrainingCertificate(rawLines: readonly string[]): TrainingC
     begin = undefined;
     end = undefined;
   }
-  const institution = unique('institution', text(100)) ?? unique('issuer', text(100)) ??
-    (!values.has('institution') && !values.has('issuer') ? inferIssuer(lines) : undefined);
+  const institution = values.has('institution') ? unique('institution', text(100))
+    : values.has('issuer') ? unique('issuer', text(100))
+    : inferIssuer(lines);
   const actual = unique('actual', parseDuration);
   const recognized = unique('recognized', parseDuration);
 
