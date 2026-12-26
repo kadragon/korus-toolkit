@@ -1,3 +1,4 @@
+import { compactDate } from './training-date';
 import type { FormField } from './training-form';
 
 export interface LookupDataset {
@@ -51,12 +52,23 @@ export function isBlank(wrapper: HTMLElement, control: LinkedControl, field?: Fo
   return editableInputs(wrapper).every(input => blankDisplay(input.value));
 }
 
+function dateDisplay(control: LinkedControl): string {
+  return String(control.text ?? '').replace(/[-./\s]/gu, '');
+}
+
+/** A native calendar can expose an opaque model object and a masked date as text. */
+export function calendarDate(control: LinkedControl): string | undefined {
+  const current = String(modelValue(control) ?? '');
+  const date = /^\d{8}$/u.test(current) ? current : dateDisplay(control);
+  const match = /^(\d{4})(\d{2})(\d{2})$/u.exec(date);
+  return match ? compactDate(match[1], match[2], match[3]) : undefined;
+}
+
 export function hasValue(wrapper: HTMLElement, control: LinkedControl, field: FormField, value: string | number): boolean {
   if (wrapper.contains(wrapper.ownerDocument.activeElement)) return false;
   const current = modelValue(control);
   if (empty(current)) return false;
   if (!isDate(field)) return String(current) === String(value);
   const expected = String(value);
-  const display = String(control.text ?? '').replace(/[-./\s]/gu, '');
-  return String(current) === expected || display === expected;
+  return String(current) === expected || dateDisplay(control) === expected;
 }

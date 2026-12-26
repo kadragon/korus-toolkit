@@ -249,6 +249,26 @@ describe('Nexacro training binding', () => {
     expect(bound).toEqual(kept ? { content: '가상' } : { ...distinct, content: '가상' });
   });
 
+  it.each([
+    { first: { begin: '20310304' }, next: { end: '20310203' } },
+    { first: { end: '20310203' }, next: { begin: '20310304' } },
+  ])('rejects an inverted period when adding $next to $first', ({ first, next }) => {
+    const { bound, fill } = setup();
+    expect(fill(first)).toEqual(Object.keys(first));
+    expect(fill({ ...next, content: 'Sample' })).toEqual(['content']);
+    expect(bound).toEqual({ ...first, content: 'Sample' });
+  });
+
+  it.each([
+    { first: { begin: '20310203' }, next: { end: '20310304' } },
+    { first: { end: '20310304' }, next: { begin: '20310304' } },
+  ])('fills a compatible partial date when adding $next to $first', ({ first, next }) => {
+    const { bound, fill } = setup();
+    fill(first);
+    expect(fill(next)).toEqual(Object.keys(next));
+    expect(bound).toEqual({ ...first, ...next });
+  });
+
   it('preserves dates and long content when they would overwrite or truncate a draft', () => {
     const { bound, wrappers, controls, fill } = setup();
     controls.begin.set_value('20310101');
