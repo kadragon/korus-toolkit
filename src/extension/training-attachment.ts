@@ -4,7 +4,7 @@ import {
   attachmentControlSuffix, attachmentDialog, formControl, getTrainingRoot, getVisibleTrainingRoot, isTrainingContext,
   trainingRootSelector,
 } from './training-form';
-import { onUploadConfirmed, uploadFileKey } from './training-protocol';
+import { onUploadResult, uploadFileKey } from './training-protocol';
 
 export function observeTrainingAttachment(
   frame: Window, readPdf: typeof readTrainingPdf = readTrainingPdf,
@@ -132,13 +132,14 @@ export function observeTrainingAttachment(
     for (const file of popup.input.files ?? []) armed.selected.add(file);
   }, true);
 
-  onUploadConfirmed(doc, (keys, target) => {
+  onUploadResult(doc, (keys, target, success) => {
     if (!armed || target !== armed.root || getTrainingRoot(frame) !== armed.root) return;
     for (const key of keys) {
-      // A confirmation carries no more than the key. Files that share it all count, so the panel asks instead of guessing.
-      for (const file of armed.selected) {
-        if (uploadFileKey(file) !== key) continue;
-        armed.uploaded.add(file);
+      const matches = [...armed.selected].filter(file => uploadFileKey(file) === key);
+      // A failure can retire only an unambiguous selection. Keep collisions for the single-PDF prompt.
+      if (!success && matches.length !== 1) continue;
+      for (const file of matches) {
+        if (success) armed.uploaded.add(file);
         armed.selected.delete(file);
       }
     }

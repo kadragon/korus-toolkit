@@ -1,9 +1,9 @@
 import { attachmentDialog, getTrainingRoot } from './training-form';
-import { confirmUpload, uploadFileKey } from './training-protocol';
+import { reportUpload, uploadFileKey } from './training-protocol';
 
 type UploadResult = { success?: boolean; rows?: { attfgNo?: string } };
 type UploadSettings = { url?: string; type?: string; data?: unknown };
-type AjaxSuccessHandler = (
+type AjaxHandler = (
   event: unknown, request: { responseJSON?: UploadResult },
   settings: UploadSettings, result?: UploadResult,
 ) => void;
@@ -13,11 +13,12 @@ type AjaxSuccessHandler = (
 export function observeTrainingUpload(frame: Window): void {
   const doc = frame.document;
   const view = doc.defaultView!;
-  let active: { root: HTMLElement; dialog: HTMLElement } | undefined;
-  const requests = new WeakMap<object, { root: HTMLElement; dialog: HTMLElement; keys: string[] }>();
+  type Session = { root: HTMLElement; dialog: HTMLElement; pending: Map<string, number> };
+  let active: Session | undefined;
+  const requests = new WeakMap<object, Session & { keys: string[] }>();
   let subscribed = false;
 
-  const started: AjaxSuccessHandler = (_event, request, settings) => {
+  const started: AjaxHandler = (_event, request, settings) => {
     const { url, type, data } = settings;
     if (!active || active.root !== getTrainingRoot(frame) || attachmentDialog(doc)?.dialog !== active.dialog ||
       !url || type?.toUpperCase() !== 'POST' || !(data instanceof view.FormData)) return;
@@ -32,14 +33,25 @@ export function observeTrainingUpload(frame: Window): void {
     data.forEach(file => {
       if (file instanceof view.File) keys.push(uploadFileKey(file));
     });
+    for (const key of keys) active.pending.set(key, (active.pending.get(key) ?? 0) + 1);
     if (keys.length) requests.set(request, { ...active, keys });
   };
-  const completed: AjaxSuccessHandler = (_event, request, _settings, result = request.responseJSON) => {
+  const finish = (request: object, result?: UploadResult) => {
     const accepted = requests.get(request);
     requests.delete(request);
-    if (!accepted || accepted.root !== getTrainingRoot(frame) || attachmentDialog(doc)?.dialog !== accepted.dialog ||
-      result?.success === false || typeof result?.rows?.attfgNo !== 'string' || !result.rows.attfgNo.trim()) return;
-    confirmUpload(accepted.root, accepted.keys);
+    if (!accepted || accepted.root !== getTrainingRoot(frame) || attachmentDialog(doc)?.dialog !== accepted.dialog) return;
+    // A parallel request can still confirm the selection after this one fails.
+    for (const key of accepted.keys) {
+      const remaining = accepted.pending.get(key)! - 1;
+      if (remaining) accepted.pending.set(key, remaining);
+      else accepted.pending.delete(key);
+    }
+    if (result?.success === false) {
+      const failed = accepted.keys.filter(key => !accepted.pending.has(key));
+      if (failed.length) reportUpload(accepted.root, failed, false);
+    } else if (typeof result?.rows?.attfgNo === 'string' && result.rows.attfgNo.trim()) {
+      reportUpload(accepted.root, accepted.keys, true);
+    }
   };
 
   doc.addEventListener('change', event => {
@@ -48,15 +60,20 @@ export function observeTrainingUpload(frame: Window): void {
     const popup = attachmentDialog(doc);
     if (!root || !popup || event.target !== popup.input) return;
     const jquery = (frame as Window & {
-      jQuery?: (document: Document) => { on(type: string, handler: AjaxSuccessHandler): void };
+      jQuery?: (document: Document) => { on(type: string, handler: AjaxHandler): void };
     }).jQuery;
     if (!subscribed) {
       if (typeof jquery !== 'function') return;
       const events = jquery(doc);
       events.on('ajaxSend.korusTrainingUpload', started);
-      events.on('ajaxSuccess.korusTrainingUpload', completed);
+      events.on('ajaxSuccess.korusTrainingUpload', (_event, request, _settings, result) => {
+        finish(request, result ?? request.responseJSON);
+      });
+      events.on('ajaxError.korusTrainingUpload', (_event, request) => finish(request, { success: false }));
       subscribed = true;
     }
-    active = { root, dialog: popup.dialog };
+    if (active?.root !== root || active.dialog !== popup.dialog) {
+      active = { root, dialog: popup.dialog, pending: new Map() };
+    }
   }, true);
 }
