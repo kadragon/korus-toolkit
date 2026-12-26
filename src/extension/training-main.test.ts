@@ -502,7 +502,7 @@ describe('Nexacro training binding', () => {
     }
   });
 
-  it.each(['unique', 'missing', 'ambiguous', 'reloaded'] as const)('judges a searched course only on its refreshed results (%s)', async outcome => {
+  it.each(['unique', 'missing', 'ambiguous', 'reloaded', 'zero-area'] as const)('judges a searched course only on its refreshed results (%s)', async outcome => {
     vi.useFakeTimers();
     const { window, doc, root, frame, bind, lookupPopup, gridCell } = activeFrame();
     try {
@@ -521,7 +521,12 @@ describe('Nexacro training binding', () => {
       const paint = () => {
         popup.querySelectorAll('[id*="_gridrow_"]').forEach(cell => cell.remove());
         rows.forEach((text, index) => {
-          gridCell(popup, index, 1, text).addEventListener('click', () => {
+          const cell = gridCell(popup, index, 1, text);
+          if (outcome === 'zero-area') {
+            // The cell is visible, but its click target has no layout box.
+            cell.append(Object.assign(doc.createElement('span'), { hidden: true }));
+          }
+          cell.addEventListener('click', () => {
             selected = text;
             if (outcome === 'reloaded') rows = ['가상 다른 과정'];
           });
@@ -539,7 +544,7 @@ describe('Nexacro training binding', () => {
       bind(popup, 'grd_list', { getBindDataset: () => dataset, getCellText: (row: number) => rows[row] });
       const direct = vi.fn();
       bind(popup, 'edt_inputCrsecNm', { set_value: direct }).append(doc.createElement('input'));
-      const refreshed = { unique: [name], missing: [], ambiguous: [name, name], reloaded: [name] }[outcome];
+      const refreshed = { unique: [name], missing: [], ambiguous: [name, name], reloaded: [name], 'zero-area': [name] }[outcome];
       const search = vi.fn(() => { load(refreshed, 400); });
       bind(popup, 'View_VM00024466_btn_0', { click: search });
       const confirm = vi.fn(() => { saved = selected; popup.remove(); });
