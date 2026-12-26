@@ -57,11 +57,15 @@ function applyTrainingValues(
     }
   }
 
-  const paired = (pair: readonly FormField[]) => pair.every(field => values[field] !== undefined) ? plan(pair) : undefined;
-  const actual = paired(actualFields);
-  const recognized = paired(recognizedFields);
+  function blankDuration(pair: readonly FormField[]) {
+    // A zero is part of an existing duration when its other component is filled.
+    const fields = plan(pair);
+    return fields?.length === pair.length && fields.every(field => field.vacant) ? fields : undefined;
+  }
+  const actual = blankDuration(actualFields);
+  const recognized = blankDuration(recognizedFields);
   let mirrored: FormValues = {};
-  if (actual?.some(field => field.vacant)) {
+  if (actual) {
     // KORUS mirrors actual setters into recognition. Guard the original pair before
     // any write, then allow only those mirror values to be replaced by explicit recognition.
     const candidate: FormValues = {
@@ -71,7 +75,7 @@ function applyTrainingValues(
     const recognitionBeforeMirror = plan(recognizedFields, candidate);
     const preservesPair = recognitionBeforeMirror?.every(({ wrapper, control, field, value }) =>
       hasValue(wrapper, control, field, value)) ||
-      (recognitionBeforeMirror?.every(field => field.vacant) && recognized?.every(field => field.vacant));
+      (recognitionBeforeMirror?.every(field => field.vacant) && !!recognized);
     if (preservesPair) {
       write(actual);
       mirrored = candidate;
