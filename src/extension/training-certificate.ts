@@ -107,8 +107,13 @@ export function parseTrainingCertificate(rawLines: readonly string[]): TrainingC
 
   const text = (max: number) => (value: string) => value.length > 0 && value.length <= max ? value : undefined;
   const period = unique('period', parsePeriod);
-  let begin = values.has('begin') ? unique('begin', parseDate) : period?.begin;
-  let end = values.has('end') ? unique('end', parseDate) : period?.end;
+  function endpoint(field: 'begin' | 'end') {
+    if (!values.has(field)) return period?.[field];
+    const date = unique(field, parseDate);
+    return period && date !== period[field] ? undefined : date;
+  }
+  let begin = endpoint('begin');
+  let end = endpoint('end');
   if (begin && end && begin > end) {
     begin = undefined;
     end = undefined;
