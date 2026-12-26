@@ -35,6 +35,17 @@ describe('training certificate labels', () => {
     });
   });
 
+  it('uses the labeled issuer when no training institution is listed', () => {
+    expect(parseTrainingCertificate(['발급기관: 가상 출판실']).institution).toBe('가상 출판실');
+  });
+
+  it.each([
+    '교육기관: 가상 교육센터 연수기관: 가상 연수원',
+    '교육기관:',
+  ])('leaves the institution unresolved despite an issuer for %s', labels => {
+    expect(parseTrainingCertificate([labels, '발급기관: 가상 출판실']).institution).toBeUndefined();
+  });
+
   it('defaults an explicitly labeled training duration into both fields', () => {
     expect(parseTrainingCertificate(['교육시간: 75분'])).toMatchObject({
       actual: { hours: 1, minutes: 15 },
