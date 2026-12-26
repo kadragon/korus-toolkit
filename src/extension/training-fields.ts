@@ -1,4 +1,4 @@
-import { hasValue, isBlank, linkedControl, modelValue, type LinkedControl } from './nexacro-control';
+import { calendarDate, hasValue, isBlank, linkedControl, modelValue, type LinkedControl } from './nexacro-control';
 import {
   classifications, fieldSuffix, formControl, getTrainingRoot, isVisible,
   type ClassificationField, type FormField, type FormValues,
@@ -57,6 +57,22 @@ function applyTrainingValues(
     }
   }
 
+  function planDates() {
+    const dates = plan(['begin', 'end']);
+    if (dates?.length !== 1) return dates;
+
+    // A partial certificate must also agree with the date already on the form.
+    const { field, value } = dates[0];
+    const other = field === 'begin' ? 'end' : 'begin';
+    const wrapper = formControl(root, fieldSuffix[other]);
+    const control = linkedControl(wrapper);
+    if (!wrapper || !control || wrapper.contains(wrapper.ownerDocument.activeElement)) return undefined;
+    if (isBlank(wrapper, control, other)) return dates;
+    const existing = calendarDate(control);
+    if (!existing || (field === 'begin' ? value > existing : value < existing)) return undefined;
+    return dates;
+  }
+
   function blankDuration(pair: readonly FormField[]) {
     // A zero is part of an existing duration when its other component is filled.
     const fields = plan(pair);
@@ -82,7 +98,7 @@ function applyTrainingValues(
     }
   }
   write(recognized, mirrored);
-  write(plan(['begin', 'end']));
+  write(planDates());
   write(plan(['content']));
   return applied;
 }
