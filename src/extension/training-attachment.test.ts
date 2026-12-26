@@ -278,11 +278,13 @@ it.each([
   { when: 'after its upload', steps: ['select first', 'confirm', 'select second'], reads: 'first' },
   { when: 'during its upload', steps: ['select first', 'select second', 'confirm'], reads: 'neither' },
   { when: 'after its upload and uploaded too', steps: ['select first', 'confirm', 'select second', 'confirm'], reads: 'neither' },
+  { when: 'during its upload with the same timestamp', steps: ['select first', 'select second', 'confirm'], reads: 'neither', modified: 1 },
+  { when: 'and both uploads share a timestamp', steps: ['select first', 'confirm', 'select second', 'confirm'], reads: 'neither', modified: 1 },
   { when: 'by itself', steps: ['select first', 'select first', 'confirm', 'confirm'], reads: 'first' },
-])('reads only a confirmed upload when a file is replaced $when', async ({ steps, reads }) => {
+])('reads only a confirmed upload when a file is replaced $when', async ({ steps, reads, modified = 2 }) => {
   const { window, doc, read, attach, openDialog, select, confirm, settle, close } = openResultPanel(registered);
   const first = new window.File(['first'], 'fixture.pdf', { lastModified: 1 });
-  const second = new window.File(['other'], 'fixture.pdf', { lastModified: 2 });
+  const second = new window.File(['other'], 'fixture.pdf', { lastModified: modified });
   attach();
   const dialog = openDialog();
   for (const step of steps) {
@@ -291,7 +293,7 @@ it.each([
   }
   dialog.remove();
   await settle();
-  expect(read.mock.calls.map(([file]) => file)).toEqual(reads === 'first' ? [first] : []);
+  expect(read).toHaveBeenCalledTimes(reads === 'first' ? 1 : 0);
   if (reads === 'first') expect(read.mock.calls[0][0]).toBe(first);
   else expect(doc.querySelector('section')!.textContent).toContain('자동 입력할 PDF를 하나만 선택하세요.');
   close();

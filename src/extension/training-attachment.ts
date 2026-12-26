@@ -6,12 +6,6 @@ import {
 } from './training-form';
 import { onUploadConfirmed, uploadFileKey } from './training-protocol';
 
-/** Adds a file, replacing an earlier selection of the same one. */
-function withFile(files: File[], file: File): File[] {
-  return [...files.filter(other => uploadFileKey(other) !== uploadFileKey(file) ||
-    other.lastModified !== file.lastModified), file];
-}
-
 export function observeTrainingAttachment(
   frame: Window, readPdf: typeof readTrainingPdf = readTrainingPdf,
 ): void {
@@ -22,9 +16,9 @@ export function observeTrainingAttachment(
     root: HTMLElement;
     dialog?: HTMLElement;
     deadline: number;
-    /** Selected files with no upload confirmation yet. */
-    selected: File[];
-    uploaded: File[];
+    // Only the same File object is a repeat. Even the modification time can coincide.
+    selected: Set<File>;
+    uploaded: Set<File>;
   } | undefined;
   let panel: TrainingPanel | undefined;
   let parsing: AbortController | undefined;
@@ -65,7 +59,7 @@ export function observeTrainingAttachment(
       } else if (armed?.dialog && popup?.dialog !== armed.dialog) {
         const finished = armed;
         armed = undefined;
-        if (!popup && finished.uploaded.length) void analyzeFiles(finished.root, finished.uploaded);
+        if (!popup && finished.uploaded.size) void analyzeFiles(finished.root, [...finished.uploaded]);
       } else if (armed && !armed.dialog && popup) {
         armed.dialog = popup.dialog;
       }
@@ -125,7 +119,7 @@ export function observeTrainingAttachment(
       panel?.setStatus('이수증 읽기를 중단했습니다. 이수증을 다시 업로드하세요.');
     }
     panel?.cancelLookup();
-    armed = { root, deadline: Date.now() + 8000, selected: [], uploaded: [] };
+    armed = { root, deadline: Date.now() + 8000, selected: new Set(), uploaded: new Set() };
   };
   for (const event of ['pointerdown', 'keydown', 'click']) doc.addEventListener(event, arm, true);
 
@@ -135,17 +129,18 @@ export function observeTrainingAttachment(
     if (!popup || event.target !== popup.input) return;
     sync(getTrainingRoot(frame));
     if (!armed || popup.dialog !== armed.dialog || getTrainingRoot(frame) !== armed.root) return;
-    for (const file of popup.input.files ?? []) armed.selected = withFile(armed.selected, file);
+    for (const file of popup.input.files ?? []) armed.selected.add(file);
   }, true);
 
   onUploadConfirmed(doc, (keys, target) => {
     if (!armed || target !== armed.root || getTrainingRoot(frame) !== armed.root) return;
     for (const key of keys) {
       // A confirmation carries no more than the key. Files that share it all count, so the panel asks instead of guessing.
-      for (const file of armed.selected.filter(file => uploadFileKey(file) === key)) {
-        armed.uploaded = withFile(armed.uploaded, file);
+      for (const file of armed.selected) {
+        if (uploadFileKey(file) !== key) continue;
+        armed.uploaded.add(file);
+        armed.selected.delete(file);
       }
-      armed.selected = armed.selected.filter(file => uploadFileKey(file) !== key);
     }
   });
 
