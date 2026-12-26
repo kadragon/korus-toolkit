@@ -167,13 +167,13 @@ const results = {
   institution: { findRow: findInstitutionRow, findCell: institutionResultCell },
 } as const;
 
-function selectRow(cell: HTMLElement, double: boolean): void {
+function selectRow(cell: HTMLElement, double: boolean): boolean {
   const target = cell.firstElementChild ?? cell;
   const view = cell.ownerDocument.defaultView!;
   const rect = target.getBoundingClientRect();
   const clientX = rect.left + rect.width / 2;
   const clientY = rect.top + rect.height / 2;
-  if (!rect.width || !rect.height) return;
+  if (!rect.width || !rect.height) return false;
   const base = { bubbles: true, cancelable: true, view, clientX, clientY, button: 0 };
   for (let detail = 1; detail <= (double ? 2 : 1) && target.isConnected; detail++) {
     const down = { ...base, detail, buttons: 1 };
@@ -185,6 +185,7 @@ function selectRow(cell: HTMLElement, double: boolean): void {
     target.dispatchEvent(new view.MouseEvent('click', up));
   }
   if (double && target.isConnected) target.dispatchEvent(new view.MouseEvent('dblclick', { ...base, detail: 2 }));
+  return true;
 }
 
 /** Cells of the generic course, which the popup lists on opening. */
@@ -216,7 +217,7 @@ async function enterCourse(popup: HTMLElement, value: string, active: () => bool
 
   const direct = directInput(popup);
   if (!direct) return false;
-  if (direct.locked) selectRow(generic, false);
+  if (direct.locked && !selectRow(generic, false)) return false;
 
   const ready = await waitFor(() => {
     const direct = directInput(popup);
@@ -256,8 +257,7 @@ async function selectResult(
     return row?.index === expected.index && row.count === expected.count && row.code === expected.code &&
       readCell() === cell;
   };
-  if (!cell || !unchanged()) return false;
-  selectRow(cell, !confirm);
+  if (!cell || !unchanged() || !selectRow(cell, !confirm)) return false;
   if (!confirm) return true;
   if (!unchanged()) return false;
   confirm.click!();
