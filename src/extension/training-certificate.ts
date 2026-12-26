@@ -25,7 +25,7 @@ const labels = {
   actual: ['상시학습실적시간', '교육실적시간', '학습실적시간', '실적시간', '교육시간', '이수시간', '수강시간', '교육시수'],
   recognized: ['상시학습인정시간', '학습인정시간', '인정시간', '상시학습인정시수', '인정시수'],
   content: ['교육내용', '학습내용', '연수내용'],
-  classification: ['교육분류'],
+  boundary: ['교육분류', '성명'],
 } as const;
 
 const labelFields = new Map<string, keyof typeof labels>(
@@ -87,7 +87,7 @@ export function parseTrainingCertificate(rawLines: readonly string[]): TrainingC
     const matches = [...line.matchAll(labelPattern)];
     for (const [matchIndex, match] of matches.entries()) {
       const field = labelFields.get(nameKey(match[1]))!;
-      if (field === 'classification') continue; // Delimits other values but stays under user control.
+      if (field === 'boundary') continue; // Ends the previous value without collecting this one.
       const next = matches[matchIndex + 1];
       const rest = line.slice(match.index + match[0].length, next?.index).trim();
       const following = lines[lineIndex + 1];

@@ -52,6 +52,16 @@ describe('training certificate labels', () => {
     expect(parseTrainingCertificate(['교육내용:', '실습: 모형 제작']).content).toBe('실습: 모형 제작');
   });
 
+  it('does not use the holder name as missing training content', () => {
+    expect(parseTrainingCertificate(['교육내용:', '성 명 : 가상인물']).content).toBeUndefined();
+  });
+
+  it('ends the institution at an inline holder name and keeps later fields', () => {
+    const result = parseTrainingCertificate(['교육기관: 모형교육원 성명：가상인물 교육시간: 30분']);
+    expect(result.institution).toBe('모형교육원');
+    expect(result.actual).toEqual({ hours: 0, minutes: 30 });
+  });
+
   it('uses the labeled issuer when no training institution is listed', () => {
     expect(parseTrainingCertificate(['발급기관: 가상 출판실']).institution).toBe('가상 출판실');
   });
