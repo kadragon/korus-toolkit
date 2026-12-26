@@ -35,6 +35,23 @@ describe('training certificate labels', () => {
     });
   });
 
+  it.each(['교육내용', '교육기관'])('does not use the next classification as a missing %s value', label => {
+    const result = parseTrainingCertificate([`${label}:`, '교육분류: 집합교육']);
+    expect(result.content).toBeUndefined();
+    expect(result.institution).toBeUndefined();
+  });
+
+  it('ends a field at an inline classification without extracting it', () => {
+    const result = parseTrainingCertificate(['교육기관: 가상 교육센터 교 육 분 류：집합교육 교육시간: 30분']);
+    expect(result.institution).toBe('가상 교육센터');
+    expect(result.actual).toEqual({ hours: 0, minutes: 30 });
+    expect(result).not.toHaveProperty('classification');
+  });
+
+  it('preserves unrelated colons in content on the next line', () => {
+    expect(parseTrainingCertificate(['교육내용:', '실습: 모형 제작']).content).toBe('실습: 모형 제작');
+  });
+
   it('uses the labeled issuer when no training institution is listed', () => {
     expect(parseTrainingCertificate(['발급기관: 가상 출판실']).institution).toBe('가상 출판실');
   });
