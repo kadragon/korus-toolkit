@@ -6,7 +6,7 @@ import { startTrainingMain } from './training-main';
 import {
   attachmentDialog, fieldSuffix, getTrainingRoot, type FormField, type FormValues,
 } from './training-form';
-import { decodeCommand, requestEvent, responseEvent, uploadCompleteEvent, uploadFailedEvent, uploadFileKey } from './training-protocol';
+import { decodeCommand, requestEvent, responseEvent, uploadCompleteEvent, uploadFailedEvent, uploadFileKey, uploadResetEvent } from './training-protocol';
 
 const trainingRootId = 'mainframe_FrameSet0_HRPFA1500101_NHRPFA013_01_form';
 
@@ -422,6 +422,19 @@ describe('Nexacro training binding', () => {
     popup.remove();
     completed({}, closed, settings, success);
     expect(report).toHaveBeenCalledTimes(1);
+    doc.body.append(popup);
+    const retry = {};
+    started({}, retry, settings);
+    completed({}, retry, settings, { success: false });
+    expect(failure).toHaveBeenCalledTimes(3);
+    const stale = {};
+    started({}, stale, settings);
+    popup.remove();
+    root.dispatchEvent(new window.CustomEvent(uploadResetEvent));
+    doc.body.append(popup);
+    capture({ target: popup.querySelector('input'), isTrusted: true } as unknown as Event);
+    completed({}, stale, settings, { success: false });
+    expect(failure).toHaveBeenCalledTimes(3);
   });
 
   it.each([

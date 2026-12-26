@@ -1,5 +1,5 @@
 import { attachmentDialog, getTrainingRoot } from './training-form';
-import { reportUpload, uploadFileKey } from './training-protocol';
+import { reportUpload, uploadFileKey, uploadResetEvent } from './training-protocol';
 
 type UploadResult = { success?: boolean; rows?: { attfgNo?: string } };
 type UploadSettings = { url?: string; type?: string; data?: unknown };
@@ -39,13 +39,15 @@ export function observeTrainingUpload(frame: Window): void {
   const finish = (request: object, result?: UploadResult) => {
     const accepted = requests.get(request);
     requests.delete(request);
-    if (!accepted || accepted.root !== getTrainingRoot(frame) || attachmentDialog(doc)?.dialog !== accepted.dialog) return;
+    if (!accepted) return;
     // A parallel request can still confirm the selection after this one fails.
     for (const key of accepted.keys) {
       const remaining = accepted.pending.get(key)! - 1;
       if (remaining) accepted.pending.set(key, remaining);
       else accepted.pending.delete(key);
     }
+    if (accepted.pending !== active?.pending || accepted.root !== getTrainingRoot(frame) ||
+      attachmentDialog(doc)?.dialog !== accepted.dialog) return;
     if (result?.success === false) {
       const failed = accepted.keys.filter(key => !accepted.pending.has(key));
       if (failed.length) reportUpload(accepted.root, failed, false);
@@ -53,6 +55,11 @@ export function observeTrainingUpload(frame: Window): void {
       reportUpload(accepted.root, accepted.keys, true);
     }
   };
+
+  // The widget may reuse the same dialog element across attachment sessions.
+  doc.addEventListener(uploadResetEvent, event => {
+    if (event.target === active?.root) active = undefined;
+  }, true);
 
   doc.addEventListener('change', event => {
     if (!event.isTrusted) return;

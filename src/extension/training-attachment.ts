@@ -4,7 +4,7 @@ import {
   attachmentControlSuffix, attachmentDialog, formControl, getTrainingRoot, getVisibleTrainingRoot, isTrainingContext,
   trainingRootSelector,
 } from './training-form';
-import { onUploadResult, uploadFileKey } from './training-protocol';
+import { onUploadResult, uploadFileKey, uploadResetEvent } from './training-protocol';
 
 export function observeTrainingAttachment(
   frame: Window, readPdf: typeof readTrainingPdf = readTrainingPdf,
@@ -18,6 +18,7 @@ export function observeTrainingAttachment(
     deadline: number;
     // Only the same File object is a repeat. Even the modification time can coincide.
     selected: Set<File>;
+    failed: Map<string, File>;
     uploaded: Set<File>;
   } | undefined;
   let panel: TrainingPanel | undefined;
@@ -119,7 +120,8 @@ export function observeTrainingAttachment(
       panel?.setStatus('이수증 읽기를 중단했습니다. 이수증을 다시 업로드하세요.');
     }
     panel?.cancelLookup();
-    armed = { root, deadline: Date.now() + 8000, selected: new Set(), uploaded: new Set() };
+    armed = { root, deadline: Date.now() + 8000, selected: new Set(), failed: new Map(), uploaded: new Set() };
+    root.dispatchEvent(new doc.defaultView!.CustomEvent(uploadResetEvent));
   };
   for (const event of ['pointerdown', 'keydown', 'click']) doc.addEventListener(event, arm, true);
 
@@ -129,7 +131,14 @@ export function observeTrainingAttachment(
     if (!popup || event.target !== popup.input) return;
     sync(getTrainingRoot(frame));
     if (!armed || popup.dialog !== armed.dialog || getTrainingRoot(frame) !== armed.root) return;
-    for (const file of popup.input.files ?? []) armed.selected.add(file);
+    for (const file of popup.input.files ?? []) {
+      // A queued retry can still succeed until a new selection replaces the failed file.
+      const key = uploadFileKey(file);
+      const previous = armed.failed.get(key);
+      if (previous) armed.selected.delete(previous);
+      armed.failed.delete(key);
+      armed.selected.add(file);
+    }
   }, true);
 
   onUploadResult(doc, (keys, target, success) => {
@@ -137,9 +146,13 @@ export function observeTrainingAttachment(
     for (const key of keys) {
       const matches = [...armed.selected].filter(file => uploadFileKey(file) === key);
       // A failure can retire only an unambiguous selection. Keep collisions for the single-PDF prompt.
-      if (!success && matches.length !== 1) continue;
+      if (!success) {
+        if (matches.length === 1) armed.failed.set(key, matches[0]);
+        continue;
+      }
+      armed.failed.delete(key);
       for (const file of matches) {
-        if (success) armed.uploaded.add(file);
+        armed.uploaded.add(file);
         armed.selected.delete(file);
       }
     }

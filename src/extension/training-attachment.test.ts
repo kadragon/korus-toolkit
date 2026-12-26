@@ -275,6 +275,7 @@ it.each(['hidden', 'left', 'reattached'] as const)('cancels a pending lookup onc
 });
 
 it.each([
+  { when: 'retried without reselecting', steps: ['select first', 'fail', 'confirm'], reads: 'first' },
   { when: 'after failure', steps: ['select first', 'fail', 'select second', 'confirm'], reads: 'second', modified: 1 },
   { when: 'before failure', steps: ['select first', 'select second', 'fail', 'confirm'], reads: 'neither' },
   { when: 'after its upload', steps: ['select first', 'confirm', 'select second'], reads: 'first' },

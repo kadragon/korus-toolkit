@@ -6,6 +6,7 @@ import {
 // The isolated and MAIN world scripts share no objects. They exchange JSON strings on events of the training form.
 export const requestEvent = 'korus-toolkit:training-request';
 export const responseEvent = 'korus-toolkit:training-response';
+export const uploadResetEvent = 'korus-toolkit:training-upload-reset';
 export const uploadFailedEvent = 'korus-toolkit:training-upload-failed';
 export const uploadCompleteEvent = 'korus-toolkit:training-upload-complete';
 
