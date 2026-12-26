@@ -88,6 +88,24 @@ describe('training certificate labels', () => {
     expect(parseTrainingCertificate([period, labels])).toMatchObject({ begin, end });
   });
 
+  it.each([
+    ['2031-02-02 ~ 2031-02-10', undefined, '20310210'],
+    ['2031-02-01 ~ 2031-02-11', '20310201', undefined],
+    ['2031-02-02 ~ 2031-02-11', undefined, undefined],
+    ['2031-02-29 ~ 2031-03-01', '20310201', '20310210'],
+  ])('checks separate dates against every valid period including %s', (second, begin, end) => {
+    expect(parseTrainingCertificate([
+      '교육기간: 2031-02-01 ~ 2031-02-10', `수강기간: ${second}`,
+      '시작일: 2031-02-01 종료일: 2031-02-10', '교육내용: 모형 제작',
+    ])).toMatchObject({ begin, end, content: '모형 제작' });
+  });
+
+  it('does not infer dates from conflicting periods alone', () => {
+    expect(parseTrainingCertificate([
+      '교육기간: 2031-02-01 ~ 2031-02-10', '수강기간: 2031-02-02 ~ 2031-02-10',
+    ])).toMatchObject({ begin: undefined, end: undefined });
+  });
+
   it('ignores invalid dates, conflicting durations and unspecified classifications', () => {
     const result = parseTrainingCertificate([
       '기간: 2031-02-29 ~ 2031-03-04',
