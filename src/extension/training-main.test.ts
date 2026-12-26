@@ -206,6 +206,18 @@ describe('Nexacro training binding', () => {
     expect(bound).toEqual(values);
   });
 
+  it.each([
+    { actualHours: 2, actualMinutes: 0, recognizedHours: 2, recognizedMinutes: 0 },
+    { actualHours: 0, actualMinutes: 45, recognizedHours: 0, recognizedMinutes: 45 },
+    { actualHours: 2, actualMinutes: 0, recognizedHours: 2, recognizedMinutes: 45 },
+  ])('preserves existing durations on reupload ($actualHours h $actualMinutes min, $recognizedHours h $recognizedMinutes min)', first => {
+    const { bound, fill } = setup();
+    expect(fill(first)).toHaveLength(4);
+    const before = { ...bound };
+    expect(fill({ actualHours: 2, actualMinutes: 45, recognizedHours: 2, recognizedMinutes: 45 })).toEqual([]);
+    expect(bound).toEqual(before);
+  });
+
   it('preserves an existing recognition pair even when actual values are blank', () => {
     const { bound, controls, fill } = setup();
     controls.recognizedHours.set_value(1);
