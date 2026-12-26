@@ -6,6 +6,8 @@ import {
 // The isolated and MAIN world scripts share no objects. They exchange JSON strings on events of the training form.
 export const requestEvent = 'korus-toolkit:training-request';
 export const responseEvent = 'korus-toolkit:training-response';
+export const uploadResetEvent = 'korus-toolkit:training-upload-reset';
+export const uploadFailedEvent = 'korus-toolkit:training-upload-failed';
 export const uploadCompleteEvent = 'korus-toolkit:training-upload-complete';
 
 export type TrainingCommand =
@@ -74,15 +76,21 @@ export function uploadFileKey(file: Pick<File, 'name' | 'size'>): string {
   return JSON.stringify([file.name, file.size]);
 }
 
-export function confirmUpload(root: HTMLElement, keys: readonly string[]): void {
-  dispatch(root, uploadCompleteEvent, keys);
+export function reportUpload(root: HTMLElement, keys: readonly string[], success: boolean): void {
+  dispatch(root, success ? uploadCompleteEvent : uploadFailedEvent, keys);
 }
 
-export function onUploadConfirmed(doc: Document, handle: (keys: string[], target: EventTarget | null) => void): void {
-  doc.addEventListener(uploadCompleteEvent, event => {
+export function onUploadResult(
+  doc: Document, handle: (keys: string[], target: EventTarget | null, success: boolean) => void,
+): void {
+  const receive = (event: Event) => {
     const keys = parseDetail((event as CustomEvent<unknown>).detail, 32768);
-    if (Array.isArray(keys) && keys.every(key => typeof key === 'string')) handle(keys, event.target);
-  }, true);
+    if (Array.isArray(keys) && keys.every(key => typeof key === 'string')) {
+      handle(keys, event.target, event.type === uploadCompleteEvent);
+    }
+  };
+  doc.addEventListener(uploadCompleteEvent, receive, true);
+  doc.addEventListener(uploadFailedEvent, receive, true);
 }
 
 function parseDetail(detail: unknown, max: number): any {

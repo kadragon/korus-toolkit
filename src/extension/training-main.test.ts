@@ -6,7 +6,7 @@ import { startTrainingMain } from './training-main';
 import {
   attachmentDialog, fieldSuffix, getTrainingRoot, type FormField, type FormValues,
 } from './training-form';
-import { decodeCommand, requestEvent, responseEvent, uploadCompleteEvent, uploadFileKey } from './training-protocol';
+import { decodeCommand, requestEvent, responseEvent, uploadCompleteEvent, uploadFailedEvent, uploadFileKey, uploadResetEvent } from './training-protocol';
 
 const trainingRootId = 'mainframe_FrameSet0_HRPFA1500101_NHRPFA013_01_form';
 
@@ -384,6 +384,8 @@ describe('Nexacro training binding', () => {
     listeners.mockRestore();
     const report = vi.fn((event: Event) => JSON.parse((event as CustomEvent<string>).detail));
     root.addEventListener(uploadCompleteEvent, report);
+    const failure = vi.fn((event: Event) => JSON.parse((event as CustomEvent<string>).detail));
+    root.addEventListener(uploadFailedEvent, failure);
     const file = new window.File(['PDF fixture'], 'certificate.pdf');
     const data = new window.FormData();
     data.append('files[]', file);
@@ -397,8 +399,19 @@ describe('Nexacro training binding', () => {
     const failed = {};
     started({}, failed, settings);
     completed({}, failed, settings, { ...success, success: false });
+    expect(failure).toHaveBeenCalledTimes(1);
+    expect(failure).toHaveLastReturnedWith([uploadFileKey(file)]);
+    const interrupted = {};
+    started({}, interrupted, settings);
+    hooks.get('ajaxError.korusTrainingUpload')!({}, interrupted, settings);
+    completed({}, interrupted, settings, success);
+    expect(failure).toHaveBeenCalledTimes(2);
     const accepted = {};
     started({}, accepted, settings);
+    const parallel = {};
+    started({}, parallel, settings);
+    completed({}, parallel, settings, { success: false });
+    expect(failure).toHaveBeenCalledTimes(2);
     expect(report).not.toHaveBeenCalled();
     completed({}, accepted, settings, success);
     completed({}, accepted, settings, success);
@@ -409,6 +422,19 @@ describe('Nexacro training binding', () => {
     popup.remove();
     completed({}, closed, settings, success);
     expect(report).toHaveBeenCalledTimes(1);
+    doc.body.append(popup);
+    const retry = {};
+    started({}, retry, settings);
+    completed({}, retry, settings, { success: false });
+    expect(failure).toHaveBeenCalledTimes(3);
+    const stale = {};
+    started({}, stale, settings);
+    popup.remove();
+    root.dispatchEvent(new window.CustomEvent(uploadResetEvent));
+    doc.body.append(popup);
+    capture({ target: popup.querySelector('input'), isTrusted: true } as unknown as Event);
+    completed({}, stale, settings, { success: false });
+    expect(failure).toHaveBeenCalledTimes(3);
   });
 
   it.each([

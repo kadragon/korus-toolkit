@@ -4,7 +4,7 @@ import { observeTrainingAttachment } from './training-attachment';
 import type { TrainingCertificate } from './training-certificate';
 import { trainingRootSelector } from './training-form';
 import {
-  decodeCommand, requestEvent, responseEvent, uploadCompleteEvent, uploadFileKey, type TrainingCommand,
+  decodeCommand, requestEvent, responseEvent, uploadCompleteEvent, uploadFailedEvent, uploadFileKey, type TrainingCommand,
 } from './training-protocol';
 
 const trainingRootId = 'alternate_FrameSet4_HRPFA1500101_NHRPFA013_01_form';
@@ -275,6 +275,9 @@ it.each(['hidden', 'left', 'reattached'] as const)('cancels a pending lookup onc
 });
 
 it.each([
+  { when: 'retried without reselecting', steps: ['select first', 'fail', 'confirm'], reads: 'first' },
+  { when: 'after failure', steps: ['select first', 'fail', 'select second', 'confirm'], reads: 'second', modified: 1 },
+  { when: 'before failure', steps: ['select first', 'select second', 'fail', 'confirm'], reads: 'neither' },
   { when: 'after its upload', steps: ['select first', 'confirm', 'select second'], reads: 'first' },
   { when: 'during its upload', steps: ['select first', 'select second', 'confirm'], reads: 'neither' },
   { when: 'after its upload and uploaded too', steps: ['select first', 'confirm', 'select second', 'confirm'], reads: 'neither' },
@@ -282,19 +285,22 @@ it.each([
   { when: 'and both uploads share a timestamp', steps: ['select first', 'confirm', 'select second', 'confirm'], reads: 'neither', modified: 1 },
   { when: 'by itself', steps: ['select first', 'select first', 'confirm', 'confirm'], reads: 'first' },
 ])('reads only a confirmed upload when a file is replaced $when', async ({ steps, reads, modified = 2 }) => {
-  const { window, doc, read, attach, openDialog, select, confirm, settle, close } = openResultPanel(registered);
+  const { window, doc, root, read, attach, openDialog, select, confirm, settle, close } = openResultPanel(registered);
   const first = new window.File(['first'], 'fixture.pdf', { lastModified: 1 });
   const second = new window.File(['other'], 'fixture.pdf', { lastModified: modified });
   attach();
   const dialog = openDialog();
   for (const step of steps) {
     if (step === 'confirm') confirm(first);
+    else if (step === 'fail') root.dispatchEvent(new window.CustomEvent(uploadFailedEvent, {
+      detail: JSON.stringify([uploadFileKey(first)]),
+    }));
     else select(dialog, step === 'select first' ? first : second);
   }
   dialog.remove();
   await settle();
-  expect(read).toHaveBeenCalledTimes(reads === 'first' ? 1 : 0);
-  if (reads === 'first') expect(read.mock.calls[0][0]).toBe(first);
+  expect(read).toHaveBeenCalledTimes(reads === 'neither' ? 0 : 1);
+  if (reads !== 'neither') expect(read.mock.calls[0][0]).toBe(reads === 'first' ? first : second);
   else expect(doc.querySelector('section')!.textContent).toContain('자동 입력할 PDF를 하나만 선택하세요.');
   close();
 });
