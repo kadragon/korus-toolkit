@@ -4,7 +4,7 @@ import {
   attachmentControlSuffix, attachmentDialog, formControl, getTrainingRoot, getVisibleTrainingRoot, isTrainingContext,
   trainingRootSelector,
 } from './training-form';
-import { onUploadResult, uploadFileKey, uploadResetEvent } from './training-protocol';
+import { onUploadStatus, uploadFileKey, uploadResetEvent } from './training-protocol';
 
 export function observeTrainingAttachment(
   frame: Window, readPdf: typeof readTrainingPdf = readTrainingPdf,
@@ -141,12 +141,17 @@ export function observeTrainingAttachment(
     }
   }, true);
 
-  onUploadResult(doc, (keys, target, success) => {
+  onUploadStatus(doc, (keys, target, status) => {
     if (!armed || target !== armed.root || getTrainingRoot(frame) !== armed.root) return;
     for (const key of keys) {
+      // A retry in flight can still confirm the earlier file after a same-key reselection.
+      if (status === 'started') {
+        armed.failed.delete(key);
+        continue;
+      }
       const matches = [...armed.selected].filter(file => uploadFileKey(file) === key);
       // A failure can retire only an unambiguous selection. Keep collisions for the single-PDF prompt.
-      if (!success) {
+      if (status === 'failed') {
         if (matches.length === 1) armed.failed.set(key, matches[0]);
         continue;
       }

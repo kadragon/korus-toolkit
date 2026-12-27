@@ -34,7 +34,10 @@ export function observeTrainingUpload(frame: Window): void {
       if (file instanceof view.File) keys.push(uploadFileKey(file));
     });
     for (const key of keys) active.pending.set(key, (active.pending.get(key) ?? 0) + 1);
-    if (keys.length) requests.set(request, { ...active, keys });
+    if (keys.length) {
+      requests.set(request, { ...active, keys });
+      reportUpload(active.root, keys, 'started');
+    }
   };
   const finish = (request: object, result?: UploadResult) => {
     const accepted = requests.get(request);
@@ -50,9 +53,9 @@ export function observeTrainingUpload(frame: Window): void {
       attachmentDialog(doc)?.dialog !== accepted.dialog) return;
     if (result?.success === false) {
       const failed = accepted.keys.filter(key => !accepted.pending.has(key));
-      if (failed.length) reportUpload(accepted.root, failed, false);
+      if (failed.length) reportUpload(accepted.root, failed, 'failed');
     } else if (typeof result?.rows?.attfgNo === 'string' && result.rows.attfgNo.trim()) {
-      reportUpload(accepted.root, accepted.keys, true);
+      reportUpload(accepted.root, accepted.keys, 'completed');
     }
   };
 
