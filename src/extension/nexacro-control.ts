@@ -64,13 +64,18 @@ export function calendarDate(control: LinkedControl): string | undefined {
   return match ? compactDate(match[1], match[2], match[3]) : undefined;
 }
 
-export function hasValue(wrapper: HTMLElement, control: LinkedControl, field: FormField, value: string | number): boolean {
+export function hasValue(
+  wrapper: HTMLElement, control: LinkedControl, field: FormField, value: string | number,
+  phase: 'plan' | 'write' = 'plan',
+): boolean {
   if (wrapper.contains(wrapper.ownerDocument.activeElement)) return false;
   const current = modelValue(control);
   if (empty(current)) return false;
   if (typeof value === 'number') {
     // A matching model can still have an uncommitted edit that a mirrored setter would erase.
-    const agrees = (display: unknown) => empty(display) || String(display) === String(value);
+    // During a write to a previously blank pair the display can still show its initial zero.
+    const agrees = (display: unknown) => empty(display) || String(display) === String(value) ||
+      (phase === 'write' && (display === 0 || display === '0'));
     return String(current) === String(value) && agrees(control.text) &&
       editableInputs(wrapper).every(input => agrees(input.value));
   }

@@ -39,6 +39,7 @@ export interface TrainingPanel {
 export function openTrainingPanel(frame: Window, root: HTMLElement, onDismiss: () => void): TrainingPanel {
   const doc = frame.document;
   let lookup: LookupField | undefined;
+  let attachment: HTMLElement | undefined;
   const optionButtons: HTMLButtonElement[] = [];
   const lookups: Partial<Record<LookupField, LookupStatus>> = {};
 
@@ -111,7 +112,7 @@ export function openTrainingPanel(frame: Window, root: HTMLElement, onDismiss: (
   };
 
   function busy(): boolean {
-    return !!lookup || hasTrainingDialog(doc);
+    return !!lookup || !!attachment || hasTrainingDialog(doc);
   }
 
   function ready(event: Event): boolean {
@@ -123,8 +124,10 @@ export function openTrainingPanel(frame: Window, root: HTMLElement, onDismiss: (
   }
 
   function refresh(): void {
+    // The previous result stays inactive until the same file dialog actually closes.
+    attachment = visibleAttachmentDialog(doc, attachment);
     const disabled = busy();
-    const hidden = !!visibleAttachmentDialog(doc);
+    const hidden = !!attachment;
     if (panel.hidden !== hidden) panel.hidden = hidden;
     for (const item of Object.values(lookups)) {
       item.button.disabled = disabled || item.settled;

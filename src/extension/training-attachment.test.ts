@@ -491,6 +491,29 @@ it('keeps same-key selections ambiguous when the retry and replacement requests 
   close();
 });
 
+it('keeps the prior panel inactive while the attachment dialog redraws its title and input', async () => {
+  const { upload, attach, openDialog, settle, commands, trusted, button, close } = openResultPanel(registered);
+  const panel = await upload();
+  const course = button('자동입력하기');
+  const method = button('집합');
+  attach();
+  const dialog = openDialog();
+  await settle();
+  expect(panel.hidden).toBe(true);
+  dialog.querySelector('input')!.remove();
+  dialog.querySelector('.ui-dialog-title')!.textContent = '';
+  await settle();
+  commands.length = 0;
+  trusted(method, 'click');
+  trusted(course, 'click');
+  expect(commands).toEqual([]);
+  expect([panel.hidden, course.disabled, method.disabled]).toEqual([true, true, true]);
+  dialog.remove();
+  await settle();
+  expect([panel.hidden, course.disabled, method.disabled]).toEqual([false, false, false]);
+  close();
+});
+
 it('abandons a certificate still being read when its panel is hidden', async () => {
   const { doc, commands, read, trusted, upload, settle, button, close } = openResultPanel(registered);
   let finish!: (certificate: TrainingCertificate) => void;

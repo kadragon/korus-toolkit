@@ -43,13 +43,14 @@ function applyTrainingValues(
     try {
       for (const { field, wrapper, control, value, vacant } of fields) {
         if (!vacant) continue;
+        const matches = (expected: string | number) => hasValue(wrapper, control, field, expected, 'write');
         const mirror = mirrored[field];
         if (!root.contains(wrapper) || linkedControl(wrapper) !== control || edited.has(wrapper) ||
-          (!isBlank(wrapper, control, field) && (mirror === undefined || !hasValue(wrapper, control, field, mirror)))) break;
-        if (!hasValue(wrapper, control, field, value)) {
+          (!isBlank(wrapper, control, field) && (mirror === undefined || !matches(mirror)))) break;
+        if (!matches(value)) {
           control.set_value!(value);
         }
-        if (!hasValue(wrapper, control, field, value)) break;
+        if (!matches(value)) break;
         applied.push(field);
       }
     } catch {
