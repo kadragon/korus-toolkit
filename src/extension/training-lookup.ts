@@ -348,7 +348,9 @@ async function runLookup(
   const manualEvents = ['pointerdown', 'keydown', 'input'];
   for (const event of manualEvents) doc.addEventListener(event, manualInteraction, true);
   // A cancel request sent to a removed form never reaches the document listener.
-  const removalCheck = setInterval(() => { if (!root.isConnected) controller.abort(); }, 40);
+  const removalCheck = setInterval(() => {
+    if (!root.isConnected || (popup && !isVisible(popup))) controller.abort();
+  }, 40);
   try {
     trigger.click();
     popup = await waitFor(() => visibleLookup(doc, field), safe);
@@ -357,6 +359,8 @@ async function runLookup(
     const chosen = field === 'institution' ? pickInstitution(popup, value, popupActive, controller.signal)
       : searchable ? searchCourse(popup, value, popupActive, controller.signal) : enterCourse(popup, value, popupActive);
     if (!await chosen) return false;
+    // Confirmation normally closes the popup before the parent field updates.
+    popup = undefined;
     return (await waitFor(() => {
       const current = modelValue(parent!);
       return !visibleLookup(doc, field) && typeof current === 'string' &&
