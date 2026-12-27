@@ -592,7 +592,7 @@ describe('Nexacro training binding', () => {
     }
   });
 
-  it.each(['unique', 'missing', 'ambiguous', 'reloaded', 'zero-area'] as const)('judges a searched course only on its refreshed results (%s)', async outcome => {
+  it.each(['unique', 'missing', 'ambiguous', 'reloaded', 'zero-area', 'different', 'replaced'] as const)('judges a searched course only on its refreshed results (%s)', async outcome => {
     vi.useFakeTimers();
     const { window, doc, root, frame, bind, lookupPopup, gridCell } = activeFrame();
     try {
@@ -628,16 +628,24 @@ describe('Nexacro training binding', () => {
         handlers.forEach(handler => handler(dataset, { reason: 0, errorcode: 0 }));
         setTimeout(paint, 100);
       }, delay);
-      bind(root, 'edt_crsecNm', { get_value: () => saved });
+      const parent = bind(root, 'edt_crsecNm', { get_value: () => saved });
       bind(root, 'btn_crsecNm', { click: () => { doc.body.append(popup); load(['기타교육과정', name], 200); } });
       bind(popup, 'edt_crsecNm', { get_value: () => query, set_value: (value: string) => { query = value; } });
       bind(popup, 'grd_list', { getBindDataset: () => dataset, getCellText: (row: number) => rows[row] });
       const direct = vi.fn();
       bind(popup, 'edt_inputCrsecNm', { set_value: direct }).append(doc.createElement('input'));
-      const refreshed = { unique: [name], missing: [], ambiguous: [name, name], reloaded: [name], 'zero-area': [name] }[outcome];
+      const refreshed = { unique: [name], missing: [], ambiguous: [name, name], reloaded: [name],
+        'zero-area': [name], different: [name], replaced: [name] }[outcome];
       const search = vi.fn(() => { load(refreshed, 400); });
       bind(popup, 'View_VM00024466_btn_0', { click: search });
-      const confirm = vi.fn(() => { saved = selected; popup.remove(); });
+      const confirm = vi.fn(() => {
+        saved = outcome === 'different' ? 'Another course' : selected;
+        popup.remove();
+        if (outcome === 'replaced') {
+          parent.remove();
+          bind(root, 'edt_crsecNm', { get_value: () => '' });
+        }
+      });
       bind(popup, 'View_VM00024467_btn_0', { click: confirm });
 
       const result = runLookup(frame, root, { field: 'course', value: name, search: true });
@@ -647,9 +655,10 @@ describe('Nexacro training binding', () => {
       expect(search).toHaveBeenCalledOnce();
       expect(query).toBe(name);
       expect(direct).not.toHaveBeenCalled();
-      expect(confirm).toHaveBeenCalledTimes(outcome === 'unique' ? 1 : 0);
-      expect(saved).toBe(outcome === 'unique' ? name : '');
-      expect(selected).toBe(outcome === 'unique' || outcome === 'reloaded' ? name : '');
+      const confirmed = ['unique', 'different', 'replaced'].includes(outcome);
+      expect(confirm).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+      expect(saved).toBe(outcome === 'different' ? 'Another course' : confirmed ? name : '');
+      expect(selected).toBe(confirmed || outcome === 'reloaded' ? name : '');
     } finally {
       window.close();
       vi.useRealTimers();
