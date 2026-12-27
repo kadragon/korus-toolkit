@@ -21,8 +21,9 @@ const insertedBodies = new WeakSet<HTMLDivElement>();
 const composerObservationOptions: MutationObserverInit = {
   childList: true,
   subtree: true,
+  characterData: true,
   attributes: true,
-  attributeFilter: [...RECIPIENT_METADATA_ATTRIBUTES, 'value', 'class', 'contenteditable', 'hidden', 'aria-hidden', 'style'],
+  attributeFilter: [...RECIPIENT_METADATA_ATTRIBUTES, 'id', 'value', 'class', 'contenteditable', 'hidden', 'aria-hidden', 'style'],
 };
 
 function isComposerMutationRelevant({ target, type, attributeName }: MutationRecord): boolean {
@@ -31,17 +32,25 @@ function isComposerMutationRelevant({ target, type, attributeName }: MutationRec
     return !element?.closest(BODY_SELECTOR);
   }
 
+  if (type === 'characterData') {
+    return !!element?.closest(`title, ${PAGE_MARKER_SELECTOR}, ${RECIPIENT_LIST_SELECTOR} option`) &&
+      !element.closest(BODY_SELECTOR);
+  }
+
   if (!element || !attributeName) {
     return false;
   }
+
+  if (attributeName === 'id') return element.matches('select');
 
   if (attributeName === 'value' || RECIPIENT_METADATA_ATTRIBUTES.includes(attributeName)) {
     return element.matches('option') && element.closest(RECIPIENT_LIST_SELECTOR) !== null;
   }
 
   return element.matches(BODY_CONTAINER_SELECTOR) ||
-    (attributeName === 'class' && element.matches('div[contenteditable="true"]')) ||
-    (attributeName !== 'contenteditable' && element.querySelector(BODY_SELECTOR) !== null);
+    (attributeName === 'class' && element.matches('div[contenteditable="true"], td')) ||
+    (attributeName !== 'contenteditable' && (element.matches(PAGE_MARKER_SELECTOR) ||
+      element.querySelector(`${BODY_SELECTOR}, ${PAGE_MARKER_SELECTOR}`) !== null));
 }
 
 /** The composers this extension prefills, each with the marker that identifies its page. */
@@ -246,38 +255,15 @@ export function observeComposer(
     return undefined;
   }
 
-  let observer: MutationObserver | undefined;
-  let observedTarget: Node | undefined;
-  const retargetObserver = (): void => {
-    const target = pageDocument.body;
-    if (target === observedTarget) {
-      return;
-    }
-
-    observer?.disconnect();
-    observer?.observe(target, composerObservationOptions);
-    observedTarget = target;
-  };
-
   const attemptPrefill = async (): Promise<void> => {
-    const inserted = await prefillComposer(store, pageDocument, pageLocation);
-    if (inserted) {
-      observer?.disconnect();
-      return;
-    }
-
-    retargetObserver();
+    if (await prefillComposer(store, pageDocument, pageLocation)) observer.disconnect();
   };
 
-  observer = new MutationObserver((mutations) => {
-    if (!mutations.some(isComposerMutationRelevant)) {
-      return;
-    }
-
-    retargetObserver();
-    void attemptPrefill();
+  const observer = new MutationObserver((mutations) => {
+    if (mutations.some(isComposerMutationRelevant)) void attemptPrefill();
   });
-  retargetObserver();
+  // The reply page marker lives in the head, outside the editable body.
+  observer.observe(pageDocument, composerObservationOptions);
   void attemptPrefill();
   return observer;
 }
