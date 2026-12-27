@@ -20,7 +20,7 @@ export function observeTrainingUpload(frame: Window): void {
 
   const started: AjaxHandler = (_event, request, settings) => {
     const { url, type, data } = settings;
-    if (!active || active.root !== getTrainingRoot(frame) || visibleAttachmentDialog(doc) !== active.dialog ||
+    if (!active || active.root !== getTrainingRoot(frame) || visibleAttachmentDialog(doc, active.dialog) !== active.dialog ||
       !url || type?.toUpperCase() !== 'POST' || !(data instanceof view.FormData)) return;
     let endpoint: URL;
     try {
@@ -50,7 +50,7 @@ export function observeTrainingUpload(frame: Window): void {
       else accepted.pending.delete(key);
     }
     if (accepted.pending !== active?.pending || accepted.root !== getTrainingRoot(frame) ||
-      visibleAttachmentDialog(doc) !== accepted.dialog) return;
+      visibleAttachmentDialog(doc, accepted.dialog) !== accepted.dialog) return;
     if (result?.success === false) {
       const failed = accepted.keys.filter(key => !accepted.pending.has(key));
       if (failed.length) reportUpload(accepted.root, failed, 'failed');

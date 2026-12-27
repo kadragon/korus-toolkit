@@ -18,7 +18,7 @@ export function observeTrainingAttachment(
     deadline: number;
     // Only the same File object is a repeat. Even the modification time can coincide.
     selected: Set<File>;
-    failed: Map<string, File>;
+    failed: Map<string, { file: File; retrying: boolean }>;
     uploaded: Set<File>;
   } | undefined;
   let panel: TrainingPanel | undefined;
@@ -54,7 +54,7 @@ export function observeTrainingAttachment(
       }
     }
     if (armed || panel) {
-      const popup = visibleAttachmentDialog(doc);
+      const popup = visibleAttachmentDialog(doc, armed?.dialog);
       if (armed && (root !== armed.root || (!armed.dialog && Date.now() > armed.deadline))) {
         armed = undefined;
       } else if (armed?.dialog && popup !== armed.dialog) {
@@ -112,7 +112,7 @@ export function observeTrainingAttachment(
     if (!(target instanceof doc.defaultView!.Element) ||
       !target.closest(`[id$="_div_url_${attachmentControlSuffix}"]`)) return;
     const root = getTrainingRoot(frame);
-    if (!root || !formControl(root, attachmentControlSuffix)?.contains(target) || visibleAttachmentDialog(doc)) return;
+    if (!root || !formControl(root, attachmentControlSuffix)?.contains(target) || visibleAttachmentDialog(doc, armed?.dialog)) return;
     if (armed?.root === root && !armed.dialog && Date.now() < armed.deadline) return;
     if (parsing) {
       parsing.abort();
@@ -128,34 +128,45 @@ export function observeTrainingAttachment(
   doc.addEventListener('change', event => {
     if (!event.isTrusted || !armed) return;
     const popup = attachmentDialog(doc);
-    if (!popup || event.target !== popup.input) return;
+    if (!popup || event.target !== popup.input) {
+      // A missed selection could later confirm an older file with the same name and size.
+      const input = event.target;
+      if (input instanceof doc.defaultView!.HTMLInputElement && input.type === 'file' &&
+        input.files?.length && armed.dialog?.contains(input)) armed = undefined;
+      return;
+    }
     sync(getTrainingRoot(frame));
     if (!armed || popup.dialog !== armed.dialog || getTrainingRoot(frame) !== armed.root) return;
     for (const file of popup.input.files ?? []) {
       // A queued retry can still succeed until a new selection replaces the failed file.
       const key = uploadFileKey(file);
       const previous = armed.failed.get(key);
-      if (previous) armed.selected.delete(previous);
-      armed.failed.delete(key);
+      if (previous && !previous.retrying) {
+        armed.selected.delete(previous.file);
+        armed.failed.delete(key);
+      }
       armed.selected.add(file);
     }
   }, true);
 
   onUploadStatus(doc, (keys, target, status) => {
-    if (!armed || target !== armed.root || getTrainingRoot(frame) !== armed.root) return;
+    if (!armed?.dialog || target !== armed.root || getTrainingRoot(frame) !== armed.root ||
+      visibleAttachmentDialog(doc, armed.dialog) !== armed.dialog) return;
     for (const key of keys) {
-      // A retry in flight can still confirm the earlier file after a same-key reselection.
+      const previous = armed.failed.get(key);
       if (status === 'started') {
-        armed.failed.delete(key);
-        continue;
-      }
-      const matches = [...armed.selected].filter(file => uploadFileKey(file) === key);
-      // A failure can retire only an unambiguous selection. Keep collisions for the single-PDF prompt.
-      if (status === 'failed') {
-        if (matches.length === 1) armed.failed.set(key, matches[0]);
+        // A second start makes the eventual failure ambiguous across same-key requests.
+        if (previous?.retrying) armed.failed.delete(key);
+        else if (previous) previous.retrying = true;
         continue;
       }
       armed.failed.delete(key);
+      const matches = [...armed.selected].filter(file => uploadFileKey(file) === key);
+      if (status === 'failed') {
+        if (matches.length === 1) armed.failed.set(key, { file: matches[0], retrying: false });
+        else if (previous?.retrying) armed.selected.delete(previous.file);
+        continue;
+      }
       for (const file of matches) {
         armed.uploaded.add(file);
         armed.selected.delete(file);

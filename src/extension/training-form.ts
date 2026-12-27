@@ -88,11 +88,13 @@ export function formControl(root: HTMLElement, suffix: string): HTMLElement | nu
 }
 
 // The file widget can remove and recreate its input while the same dialog stays open.
-export function visibleAttachmentDialog(doc: Document): HTMLElement | undefined {
+export function visibleAttachmentDialog(doc: Document, tracked?: HTMLElement): HTMLElement | undefined {
   const dialogs = [...doc.querySelectorAll<HTMLElement>('.ui-dialog[role="dialog"]')].filter(dialog => {
     const title = doc.getElementById(dialog.getAttribute('aria-labelledby') ?? '') ??
       dialog.querySelector('.ui-dialog-title');
-    return title?.textContent?.trim() === '파일관리' && isVisible(dialog);
+    const label = title?.textContent?.trim();
+    // A blank title can keep an existing session alive, but cannot validate a new selection.
+    return (label === '파일관리' || (dialog === tracked && !label)) && isVisible(dialog);
   });
   return dialogs.length === 1 ? dialogs[0] : undefined;
 }
