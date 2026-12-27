@@ -116,7 +116,7 @@ function institutionPopup(
       bind(form, 'edt_edcInsttNm', { get_value: () => saved });
       bind(form, 'btn_edcInsttNm', { click: open });
     },
-    load: () => notifyLoad(dataset, { reason: 0, errorcode: 0 }),
+    load: (errorcode = 0) => notifyLoad(dataset, { reason: 0, errorcode }),
     cell: (row: number, column: number, text: string) => gridCell(popup, row, column, text),
     /** Takes the row the way KORUS does after a double click. */
     accept: vi.fn(() => { saved = rows[0].edcInsttNm; popup.remove(); }),
@@ -428,6 +428,10 @@ describe('Nexacro training binding', () => {
     const other = {};
     started({}, other, { ...settings, url: 'https://example.invalid/cm/c/cm/FileCtr/uploadFiles.do' });
     completed({}, other, settings, success);
+    const incomplete = {};
+    started({}, incomplete, settings);
+    completed({}, incomplete, settings, { success: true, rows: { attfgNo: ' ' } });
+    expect(report).not.toHaveBeenCalled();
     const failed = {};
     started({}, failed, settings);
     completed({}, failed, settings, { ...success, success: false });
@@ -494,7 +498,7 @@ describe('Nexacro training binding', () => {
     }
   });
 
-  it.each(['fresh', 'stale', 'ambiguous', 'reloaded'] as const)('selects only a unique fresh institution row (%s)', async outcome => {
+  it.each(['fresh', 'stale', 'ambiguous', 'reloaded', 'failed'] as const)('selects only a unique fresh institution row (%s)', async outcome => {
     vi.useFakeTimers();
     const page = activeFrame();
     const { window, root, frame } = page;
@@ -505,8 +509,8 @@ describe('Nexacro training binding', () => {
       if (outcome === 'ambiguous') rows.push({ edcInsttNm: name, edcInsttCode: 'fixture-other' });
       const { popup, connect, searched, load, cell, accept: select } = institutionPopup(page, rows);
       connect(root);
-      searched.mockImplementation(load);
-      const renderedCode = cell(0, 1, outcome === 'ambiguous' ? code : 'fixture-old');
+      searched.mockImplementation(() => load(outcome === 'failed' ? -1 : 0));
+      const renderedCode = cell(0, 1, outcome === 'ambiguous' || outcome === 'failed' ? code : 'fixture-old');
       const renderedName = cell(0, 2, name);
       if (outcome === 'ambiguous') {
         cell(1, 1, 'fixture-other');
@@ -567,7 +571,9 @@ describe('Nexacro training binding', () => {
   it.each([
     { state: 'the generic row is listed twice', rows: 2, locked: false },
     { state: 'the field stays locked', rows: 1, locked: true },
-  ])('does not enter a course while $state', async ({ rows, locked }) => {
+    { state: 'the user has typed a name', rows: 1, locked: false, typed: 'Draft' },
+    { state: 'the native field already holds a name', rows: 1, locked: false, saved: 'Draft' },
+  ])('does not enter a course while $state', async ({ rows, locked, typed = '', saved = '' }) => {
     vi.useFakeTimers();
     const { window, doc, root, frame, bind, lookupPopup, gridCell } = activeFrame();
     try {
@@ -575,8 +581,8 @@ describe('Nexacro training binding', () => {
       bind(root, 'edt_crsecNm', { get_value: () => '' });
       bind(root, 'btn_crsecNm', { click: () => doc.body.append(popup) });
       const enter = vi.fn();
-      const input = Object.assign(doc.createElement('input'), { disabled: locked });
-      bind(popup, 'edt_inputCrsecNm', { get_value: () => '', set_value: enter }).append(input);
+      const input = Object.assign(doc.createElement('input'), { disabled: locked, value: typed });
+      bind(popup, 'edt_inputCrsecNm', { get_value: () => saved, set_value: enter }).append(input);
       const confirm = vi.fn();
       bind(popup, 'View_VM00024467_btn_0', { click: confirm });
       for (let row = 0; row < rows; row++) gridCell(popup, row, 1, '기타교육과정');
