@@ -1,4 +1,4 @@
-import { attachmentDialog, getTrainingRoot } from './training-form';
+import { attachmentDialog, getTrainingRoot, visibleAttachmentDialog } from './training-form';
 import { reportUpload, uploadFileKey, uploadResetEvent } from './training-protocol';
 
 type UploadResult = { success?: boolean; rows?: { attfgNo?: string } };
@@ -20,7 +20,7 @@ export function observeTrainingUpload(frame: Window): void {
 
   const started: AjaxHandler = (_event, request, settings) => {
     const { url, type, data } = settings;
-    if (!active || active.root !== getTrainingRoot(frame) || attachmentDialog(doc)?.dialog !== active.dialog ||
+    if (!active || active.root !== getTrainingRoot(frame) || visibleAttachmentDialog(doc) !== active.dialog ||
       !url || type?.toUpperCase() !== 'POST' || !(data instanceof view.FormData)) return;
     let endpoint: URL;
     try {
@@ -34,7 +34,10 @@ export function observeTrainingUpload(frame: Window): void {
       if (file instanceof view.File) keys.push(uploadFileKey(file));
     });
     for (const key of keys) active.pending.set(key, (active.pending.get(key) ?? 0) + 1);
-    if (keys.length) requests.set(request, { ...active, keys });
+    if (keys.length) {
+      requests.set(request, { ...active, keys });
+      reportUpload(active.root, keys, 'started');
+    }
   };
   const finish = (request: object, result?: UploadResult) => {
     const accepted = requests.get(request);
@@ -47,12 +50,12 @@ export function observeTrainingUpload(frame: Window): void {
       else accepted.pending.delete(key);
     }
     if (accepted.pending !== active?.pending || accepted.root !== getTrainingRoot(frame) ||
-      attachmentDialog(doc)?.dialog !== accepted.dialog) return;
+      visibleAttachmentDialog(doc) !== accepted.dialog) return;
     if (result?.success === false) {
       const failed = accepted.keys.filter(key => !accepted.pending.has(key));
-      if (failed.length) reportUpload(accepted.root, failed, false);
+      if (failed.length) reportUpload(accepted.root, failed, 'failed');
     } else if (typeof result?.rows?.attfgNo === 'string' && result.rows.attfgNo.trim()) {
-      reportUpload(accepted.root, accepted.keys, true);
+      reportUpload(accepted.root, accepted.keys, 'completed');
     }
   };
 

@@ -301,6 +301,36 @@ describe('KORUS new composer contract', () => {
     expect(body.textContent).toBe('Existing text');
   });
 
+  it.each(['heading visibility', 'heading text', 'reply title', 'recipient text', 'recipient list ID'])(
+    'resumes prefill when the last missing composer input is the %s', async missing => {
+      const reply = missing === 'reply title';
+      const body = reply ? installReplyFixture('Draft') : installFixture('Draft');
+      const marker = document.querySelector<HTMLElement>('[data-marker]')!;
+      const list = document.querySelector('select')!;
+      const option = addRecipient('First');
+      option.text = 'First / Team / 전산주사';
+      const prepare = (ready: boolean) => {
+        if (missing === 'heading visibility') marker.hidden = !ready;
+        if (missing === 'heading text') marker.firstChild!.nodeValue = ready ? '메일쓰기' : 'Loading';
+        if (reply) document.title = ready ? '메일쓰기' : 'Loading';
+        if (missing === 'recipient text') option.firstChild!.nodeValue = ready ? 'First / Team / 전산주사' : 'First';
+        if (missing === 'recipient list ID') list.id = ready ? 'selectrcvuser' : '';
+      };
+      prepare(false);
+      const store = createRankStore(`${RECIPIENT_PLACEHOLDER} ${RANK_PLACEHOLDER} `, '선생님');
+      const observer = observeComposer(store, document, reply ? matchingReplyPage : matchingPage);
+      try {
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(body.textContent).toBe('Draft');
+        prepare(true);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(body.textContent).toBe('First 팀장님 Draft');
+      } finally {
+        observer?.disconnect();
+      }
+    },
+  );
+
   it('observes a delayed body and disconnects after insertion', async () => {
     document.body.innerHTML = '<h2 data-marker>메일쓰기</h2>';
     markVisible('[data-marker]');

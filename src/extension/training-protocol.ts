@@ -76,21 +76,26 @@ export function uploadFileKey(file: Pick<File, 'name' | 'size'>): string {
   return JSON.stringify([file.name, file.size]);
 }
 
-export function reportUpload(root: HTMLElement, keys: readonly string[], success: boolean): void {
-  dispatch(root, success ? uploadCompleteEvent : uploadFailedEvent, keys);
+const uploadEvents = {
+  started: 'korus-toolkit:training-upload-started',
+  failed: uploadFailedEvent,
+  completed: uploadCompleteEvent,
+} as const;
+type UploadStatus = keyof typeof uploadEvents;
+
+export function reportUpload(root: HTMLElement, keys: readonly string[], status: UploadStatus): void {
+  dispatch(root, uploadEvents[status], keys);
 }
 
-export function onUploadResult(
-  doc: Document, handle: (keys: string[], target: EventTarget | null, success: boolean) => void,
+export function onUploadStatus(
+  doc: Document, handle: (keys: string[], target: EventTarget | null, status: UploadStatus) => void,
 ): void {
-  const receive = (event: Event) => {
-    const keys = parseDetail((event as CustomEvent<unknown>).detail, 32768);
-    if (Array.isArray(keys) && keys.every(key => typeof key === 'string')) {
-      handle(keys, event.target, event.type === uploadCompleteEvent);
-    }
-  };
-  doc.addEventListener(uploadCompleteEvent, receive, true);
-  doc.addEventListener(uploadFailedEvent, receive, true);
+  for (const status of Object.keys(uploadEvents) as UploadStatus[]) {
+    doc.addEventListener(uploadEvents[status], event => {
+      const keys = parseDetail((event as CustomEvent<unknown>).detail, 32768);
+      if (Array.isArray(keys) && keys.every(key => typeof key === 'string')) handle(keys, event.target, status);
+    }, true);
+  }
 }
 
 function parseDetail(detail: unknown, max: number): any {

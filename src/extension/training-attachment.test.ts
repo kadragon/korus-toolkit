@@ -1,5 +1,6 @@
 import { JSDOM } from 'jsdom';
 import { expect, it, vi } from 'vitest';
+import { observeTrainingUpload } from './training-upload';
 import { observeTrainingAttachment } from './training-attachment';
 import type { TrainingCertificate } from './training-certificate';
 import { trainingRootSelector } from './training-form';
@@ -25,9 +26,9 @@ function trainingPage() {
   const listeners = vi.spyOn(window.EventTarget.prototype, 'addEventListener');
   // Invoke the registered listeners with explicit trust. JSDOM only dispatches untrusted user events.
   const trusted = (node: EventTarget, type: string, target: EventTarget = node) => {
-    const index = listeners.mock.calls.findIndex(([name], i) => name === type && listeners.mock.contexts[i] === node);
-    expect(index).toBeGreaterThanOrEqual(0);
-    (listeners.mock.calls[index][1] as EventListener)({ type, target, isTrusted: true } as Event);
+    const handlers = listeners.mock.calls.filter(([name], i) => name === type && listeners.mock.contexts[i] === node);
+    expect(handlers.length).toBeGreaterThan(0);
+    for (const [, handler] of handlers) (handler as EventListener)({ type, target, isTrusted: true } as Event);
   };
   return {
     window, doc, root, trusted,
@@ -302,6 +303,57 @@ it.each([
   expect(read).toHaveBeenCalledTimes(reads === 'neither' ? 0 : 1);
   if (reads !== 'neither') expect(read.mock.calls[0][0]).toBe(reads === 'first' ? first : second);
   else expect(doc.querySelector('section')!.textContent).toContain('자동 입력할 PDF를 하나만 선택하세요.');
+  close();
+});
+
+it('waits for the file dialog to close even when the widget replaces its input', async () => {
+  const { window, doc, read, attach, openDialog, select, confirm, settle, close } = openResultPanel(registered);
+  attach();
+  const dialog = openDialog();
+  const first = new window.File(['first'], 'first.pdf');
+  const second = new window.File(['second'], 'second.pdf');
+  select(dialog, first);
+  confirm(first);
+  const input = dialog.querySelector('input')!;
+  input.remove();
+  await settle();
+  expect(read).not.toHaveBeenCalled();
+  dialog.append(input.cloneNode());
+  select(dialog, second);
+  confirm(second);
+  dialog.remove();
+  await settle();
+  expect(read).not.toHaveBeenCalled();
+  expect(doc.querySelector('section')?.textContent).toContain('자동 입력할 PDF를 하나만 선택하세요.');
+  close();
+});
+
+it('does not read a replacement selected while a failed upload is retrying', async () => {
+  const { window, doc, frame, read, attach, openDialog, select, settle, close } = openResultPanel(registered);
+  type Handler = (event: object, request: object, settings: object, result?: object) => void;
+  const hooks = new Map<string, Handler>();
+  Object.assign(frame, { jQuery: () => ({ on: (type: string, handler: Handler) => hooks.set(type, handler) }) });
+  observeTrainingUpload(frame);
+  attach();
+  const dialog = openDialog();
+  const first = new window.File(['first'], 'fixture.pdf');
+  select(dialog, first);
+  const data = new window.FormData();
+  data.append('files[]', first);
+  const settings = { url: '/cm/c/cm/FileCtr/uploadFiles.do', type: 'POST', data };
+  const start = hooks.get('ajaxSend.korusTrainingUpload')!;
+  const complete = hooks.get('ajaxSuccess.korusTrainingUpload')!;
+  const failed = {};
+  start({}, failed, settings);
+  complete({}, failed, settings, { success: false });
+  const retry = {};
+  start({}, retry, settings);
+  select(dialog, new window.File(['other'], 'fixture.pdf'));
+  complete({}, retry, settings, { rows: { attfgNo: 'fixture' } });
+  dialog.remove();
+  await settle();
+  expect(read).not.toHaveBeenCalled();
+  expect(doc.querySelector('section')?.textContent).toContain('자동 입력할 PDF를 하나만 선택하세요.');
   close();
 });
 

@@ -1,12 +1,16 @@
 // @vitest-environment jsdom
 
 import { readFileSync } from 'node:fs';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 
-it('shows, saves and clears the stored phrase settings', async () => {
+beforeEach(() => {
+  vi.resetModules();
   const page = new DOMParser().parseFromString(readFileSync('public/settings.html', 'utf8'), 'text/html');
   page.querySelectorAll('script').forEach(script => script.remove());
   document.body.innerHTML = page.body.innerHTML;
+});
+
+it('shows, saves and clears the stored phrase settings', async () => {
   const state: Record<string, unknown> = { prefillPhrase: 'stored phrase', prefillPlaceholder: '팀장님' };
   vi.stubGlobal('chrome', { storage: { local: {
     get: (_keys: string | string[], callback: (items: Record<string, unknown>) => void) => callback({ ...state }),
@@ -33,4 +37,40 @@ it('shows, saves and clears the stored phrase settings', async () => {
   await vi.waitFor(() => expect(status.textContent).toBe('설정을 초기화했어요.'));
   expect(state).toEqual({ prefillPhrase: '', prefillPlaceholder: '' });
   expect([phrase.value, placeholder.value]).toEqual(['', '']);
+});
+
+it('prevents saving stale fields while loading or clearing the phrase', async () => {
+  const state = { prefillPhrase: 'stored phrase', prefillPlaceholder: '팀장님' };
+  let load!: () => void;
+  let cleared!: () => void;
+  const set = vi.fn((items: Record<string, string>, callback: () => void) => {
+    Object.assign(state, items);
+    cleared = callback;
+  });
+  vi.stubGlobal('chrome', { storage: { local: {
+    get: (keys: string | string[], callback: (items: Record<string, unknown>) => void) => {
+      if (Array.isArray(keys)) load = () => callback({ ...state });
+      else callback({});
+    },
+    set,
+  } } });
+  const save = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const clear = document.querySelector<HTMLButtonElement>('#clear-button')!;
+  const phrase = document.querySelector<HTMLTextAreaElement>('#prefill-phrase')!;
+  await import('./settings');
+  save.click();
+  expect(set).not.toHaveBeenCalled();
+  expect(phrase.disabled).toBe(true);
+  load();
+  await vi.waitFor(() => expect(phrase.value).toBe('stored phrase'));
+
+  clear.click();
+  save.click();
+  expect(set).toHaveBeenCalledOnce();
+  expect(phrase.disabled).toBe(true);
+  cleared();
+  await vi.waitFor(() => expect(phrase.disabled).toBe(false));
+  expect(phrase.value).toBe('');
+  expect(state).toEqual({ prefillPhrase: '', prefillPlaceholder: '' });
+  expect(save.disabled).toBe(false);
 });

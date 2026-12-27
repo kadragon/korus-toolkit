@@ -1,7 +1,7 @@
 import type { TrainingCertificate } from './training-certificate';
 import { trainingPanelStyle } from './training-panel-style';
 import {
-  attachmentDialog, classifications, getTrainingRoot, hasTrainingDialog, registeredCourseInstitutions,
+  classifications, getTrainingRoot, hasTrainingDialog, registeredCourseInstitutions, visibleAttachmentDialog,
   type ClassificationField, type FormValues, type LookupField,
 } from './training-form';
 import { onReply, requestReply, sendCommand, type TrainingReply } from './training-protocol';
@@ -124,7 +124,7 @@ export function openTrainingPanel(frame: Window, root: HTMLElement, onDismiss: (
 
   function refresh(): void {
     const disabled = busy();
-    const hidden = !!attachmentDialog(doc);
+    const hidden = !!visibleAttachmentDialog(doc);
     if (panel.hidden !== hidden) panel.hidden = hidden;
     for (const item of Object.values(lookups)) {
       item.button.disabled = disabled || item.settled;

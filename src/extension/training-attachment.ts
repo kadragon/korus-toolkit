@@ -1,10 +1,10 @@
 import { readTrainingPdf } from './training-pdf';
 import { openTrainingPanel, type TrainingPanel } from './training-panel';
 import {
-  attachmentControlSuffix, attachmentDialog, formControl, getTrainingRoot, getVisibleTrainingRoot, isTrainingContext,
-  trainingRootSelector,
+  attachmentControlSuffix, attachmentDialog, formControl, getTrainingRoot, getVisibleTrainingRoot, isTrainingContext, isVisible,
+  trainingRootSelector, visibleAttachmentDialog,
 } from './training-form';
-import { onUploadResult, uploadFileKey, uploadResetEvent } from './training-protocol';
+import { onUploadStatus, uploadFileKey, uploadResetEvent } from './training-protocol';
 
 export function observeTrainingAttachment(
   frame: Window, readPdf: typeof readTrainingPdf = readTrainingPdf,
@@ -54,15 +54,15 @@ export function observeTrainingAttachment(
       }
     }
     if (armed || panel) {
-      const popup = attachmentDialog(doc);
+      const popup = visibleAttachmentDialog(doc);
       if (armed && (root !== armed.root || (!armed.dialog && Date.now() > armed.deadline))) {
         armed = undefined;
-      } else if (armed?.dialog && popup?.dialog !== armed.dialog) {
-        const finished = armed;
+      } else if (armed?.dialog && popup !== armed.dialog) {
+        const { root: owner, dialog, uploaded } = armed;
         armed = undefined;
-        if (!popup && finished.uploaded.size) void analyzeFiles(finished.root, [...finished.uploaded]);
+        if (!popup && !isVisible(dialog) && uploaded.size) void analyzeFiles(owner, [...uploaded]);
       } else if (armed && !armed.dialog && popup) {
-        armed.dialog = popup.dialog;
+        armed.dialog = popup;
       }
       if (panel && root !== panel.root) clearPanel();
       else panel?.refresh();
@@ -112,7 +112,7 @@ export function observeTrainingAttachment(
     if (!(target instanceof doc.defaultView!.Element) ||
       !target.closest(`[id$="_div_url_${attachmentControlSuffix}"]`)) return;
     const root = getTrainingRoot(frame);
-    if (!root || !formControl(root, attachmentControlSuffix)?.contains(target) || attachmentDialog(doc)) return;
+    if (!root || !formControl(root, attachmentControlSuffix)?.contains(target) || visibleAttachmentDialog(doc)) return;
     if (armed?.root === root && !armed.dialog && Date.now() < armed.deadline) return;
     if (parsing) {
       parsing.abort();
@@ -141,12 +141,17 @@ export function observeTrainingAttachment(
     }
   }, true);
 
-  onUploadResult(doc, (keys, target, success) => {
+  onUploadStatus(doc, (keys, target, status) => {
     if (!armed || target !== armed.root || getTrainingRoot(frame) !== armed.root) return;
     for (const key of keys) {
+      // A retry in flight can still confirm the earlier file after a same-key reselection.
+      if (status === 'started') {
+        armed.failed.delete(key);
+        continue;
+      }
       const matches = [...armed.selected].filter(file => uploadFileKey(file) === key);
       // A failure can retire only an unambiguous selection. Keep collisions for the single-PDF prompt.
-      if (!success) {
+      if (status === 'failed') {
         if (matches.length === 1) armed.failed.set(key, matches[0]);
         continue;
       }

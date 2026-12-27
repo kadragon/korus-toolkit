@@ -658,6 +658,35 @@ describe('Nexacro training binding', () => {
     }
   });
 
+  it('releases a pending search when its lookup popup closes before results arrive', async () => {
+    vi.useFakeTimers();
+    const page = activeFrame();
+    const { window, root, frame } = page;
+    try {
+      const { popup, connect, searched, removeEventHandler } = institutionPopup(page);
+      connect(root);
+      const lookup = createTrainingLookup(frame);
+      const request = { field: 'institution', value: 'Sample Institute' } as const;
+      const settled = vi.fn();
+      lookup.start(root, request, settled);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(searched).toHaveBeenCalledOnce();
+      popup.remove();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(removeEventHandler).toHaveBeenCalledOnce();
+      expect(settled).toHaveBeenCalledExactlyOnceWith({ applied: false, cancelled: true });
+
+      lookup.start(root, request, settled);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(searched).toHaveBeenCalledTimes(2);
+      lookup.cancel(root);
+      await vi.advanceTimersByTimeAsync(100);
+    } finally {
+      window.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('ends a pending search when its form is removed so a reopened form can start again', async () => {
     vi.useFakeTimers();
     const page = activeFrame();

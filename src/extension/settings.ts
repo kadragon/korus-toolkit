@@ -31,16 +31,27 @@ const view: SettingsView = {
 try {
   const controller = new SettingsController(createPhraseStore(), view);
 
+  const saveButton = requiredElement<HTMLButtonElement>('#settings-form button[type="submit"]');
+  const controls = [phraseInput, placeholderInput, saveButton, clearButton];
+  const updateForm = async (action: () => Promise<void>) => {
+    for (const control of controls) control.disabled = true;
+    try {
+      await action();
+    } finally {
+      for (const control of controls) control.disabled = false;
+    }
+  };
+
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    void controller.save();
+    void updateForm(() => controller.save());
   });
 
   clearButton.addEventListener('click', () => {
-    void controller.clear();
+    void updateForm(() => controller.clear());
   });
 
-  void controller.load();
+  void updateForm(() => controller.load());
 } catch {
   view.setStatus('확장 프로그램 저장소를 사용할 수 없습니다.');
 }
