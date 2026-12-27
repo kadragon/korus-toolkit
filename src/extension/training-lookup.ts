@@ -333,11 +333,14 @@ async function runLookup(
 ): Promise<boolean> {
   const doc = root.ownerDocument;
   const config = lookups[field];
-  const wrapper = formControl(root, config.field);
-  const parent = linkedControl(wrapper);
+  const parent = () => formControl(root, config.field);
   const trigger = linkedControl(formControl(root, config.button));
   const active = () => !controller.signal.aborted && getTrainingRoot(frame) === root;
-  const safe = () => active() && !!wrapper && !!parent && isBlank(wrapper, parent) && !visibleAttachmentDialog(doc);
+  const safe = () => {
+    const wrapper = parent();
+    const control = linkedControl(wrapper);
+    return active() && !!wrapper && !!control && isBlank(wrapper, control) && !visibleAttachmentDialog(doc);
+  };
   if (!safe() || !trigger?.click || hasTrainingDialog(doc)) return false;
 
   let popup: HTMLElement | undefined;
@@ -362,7 +365,9 @@ async function runLookup(
     // Confirmation normally closes the popup before the parent field updates.
     popup = undefined;
     return (await waitFor(() => {
-      const current = modelValue(parent!);
+      const control = linkedControl(parent());
+      if (!control) return undefined;
+      const current = modelValue(control);
       return !visibleLookup(doc, field) && typeof current === 'string' &&
         normalizeName(current) === normalizeName(value) ? true : undefined;
     }, active)) === true;

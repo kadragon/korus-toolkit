@@ -238,6 +238,37 @@ describe('KORUS new composer contract', () => {
     expect(findFirstRecipient(document)?.name).toBe('First');
   });
 
+  it('waits for one recipient list and a nonblank identifier before filling every name', async () => {
+    const body = installFixture('Draft');
+    const store = createStore(`${RECIPIENT_PLACEHOLDER} / ${RECIPIENT_PLACEHOLDER}: `);
+    const list = document.querySelector('select')!;
+    const option = new Option('First / Unit');
+    option.setAttribute('userid', 'fixture-id');
+    list.add(option);
+    const duplicate = list.cloneNode(true) as HTMLSelectElement;
+    list.after(duplicate);
+    await expect(prefillComposer(store, document, matchingPage)).resolves.toBe(false);
+    duplicate.remove();
+    option.setAttribute('userid', ' ');
+    await expect(prefillComposer(store, document, matchingPage)).resolves.toBe(false);
+    expect(body.textContent).toBe('Draft');
+
+    option.setAttribute('userid', 'fixture-id');
+    await expect(prefillComposer(store, document, matchingPage)).resolves.toBe(true);
+    expect(body.textContent).toBe('First / First: Draft');
+  });
+
+  it('leaves both editors intact if a second editor appears while settings load', async () => {
+    const first = installReplyFixture('Quoted text');
+    const pending = prefillComposer(createStore('Greeting'), document, matchingReplyPage);
+    const second = first.cloneNode(true) as HTMLDivElement;
+    first.after(second);
+    markVisible('[data-body]');
+    await expect(pending).resolves.toBe(false);
+    expect(first.textContent).toBe('Quoted text');
+    expect(second.textContent).toBe('Quoted text');
+  });
+
   it('waits for the first recipient before inserting a placeholder phrase', async () => {
     const body = installFixture('Existing text');
     const store = createStore(`안녕하세요. ${RECIPIENT_PLACEHOLDER}님.`);

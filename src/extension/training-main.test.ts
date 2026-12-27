@@ -116,7 +116,7 @@ function institutionPopup(
       bind(form, 'edt_edcInsttNm', { get_value: () => saved });
       bind(form, 'btn_edcInsttNm', { click: open });
     },
-    load: () => notifyLoad(dataset, { reason: 0, errorcode: 0 }),
+    load: (errorcode = 0) => notifyLoad(dataset, { reason: 0, errorcode }),
     cell: (row: number, column: number, text: string) => gridCell(popup, row, column, text),
     /** Takes the row the way KORUS does after a double click. */
     accept: vi.fn(() => { saved = rows[0].edcInsttNm; popup.remove(); }),
@@ -226,6 +226,26 @@ describe('Nexacro training binding', () => {
     expect(bound).toEqual({ recognizedHours: 1, recognizedMinutes: 20 });
   });
 
+  it('keeps pending recognition minutes when the stored pair matches the automatic mirror', () => {
+    const { controls, wrappers, fill, bound } = setup();
+    controls.recognizedHours.set_value(2);
+    const minutes = wrappers.recognizedMinutes.querySelector('input')!;
+    minutes.value = '40';
+    expect(fill({ ...distinct, actualHours: 2, actualMinutes: 0 })).toEqual([]);
+    expect(minutes.value).toBe('40');
+    expect(bound).toEqual({ recognizedHours: 2 });
+  });
+
+  it('leaves the actual duration alone while its input is ahead of the native control', () => {
+    const { controls, wrappers, fill, bound } = setup();
+    Object.defineProperty(controls.actualMinutes, 'text', { value: '0' });
+    const minutes = wrappers.actualMinutes.querySelector('input')!;
+    minutes.value = '40';
+    fill(distinct);
+    expect(minutes.value).toBe('40');
+    expect(bound).toEqual({ recognizedHours: 2, recognizedMinutes: 45 });
+  });
+
   it('preserves intentionally edited zero and a pending uncommitted DOM input', () => {
     const { bound, wrappers, fill, userEvent } = setup();
     userEvent('recognizedHours', { type: 'keydown', key: '0', isTrusted: true });
@@ -267,6 +287,18 @@ describe('Nexacro training binding', () => {
     fill(first);
     expect(fill(next)).toEqual(Object.keys(next));
     expect(bound).toEqual({ ...first, ...next });
+  });
+
+  it.each([
+    { end: '20310210' },
+    { begin: '20310201', end: '20310210' },
+  ])('does not pair a new end date with a stale start date display: %o', values => {
+    const { bound, controls, wrappers, fill } = setup();
+    controls.begin.set_value('20310301');
+    Object.assign(controls.begin, { get_value: () => bound.begin });
+    wrappers.begin.querySelector('input')!.value = '2031-02-01';
+    expect(fill(values)).toEqual([]);
+    expect(bound).toEqual({ begin: '20310301' });
   });
 
   it('preserves dates and long content when they would overwrite or truncate a draft', () => {
@@ -396,6 +428,10 @@ describe('Nexacro training binding', () => {
     const other = {};
     started({}, other, { ...settings, url: 'https://example.invalid/cm/c/cm/FileCtr/uploadFiles.do' });
     completed({}, other, settings, success);
+    const incomplete = {};
+    started({}, incomplete, settings);
+    completed({}, incomplete, settings, { success: true, rows: { attfgNo: ' ' } });
+    expect(report).not.toHaveBeenCalled();
     const failed = {};
     started({}, failed, settings);
     completed({}, failed, settings, { ...success, success: false });
@@ -462,7 +498,7 @@ describe('Nexacro training binding', () => {
     }
   });
 
-  it.each(['fresh', 'stale', 'ambiguous', 'reloaded'] as const)('selects only a unique fresh institution row (%s)', async outcome => {
+  it.each(['fresh', 'stale', 'ambiguous', 'reloaded', 'failed'] as const)('selects only a unique fresh institution row (%s)', async outcome => {
     vi.useFakeTimers();
     const page = activeFrame();
     const { window, root, frame } = page;
@@ -473,8 +509,8 @@ describe('Nexacro training binding', () => {
       if (outcome === 'ambiguous') rows.push({ edcInsttNm: name, edcInsttCode: 'fixture-other' });
       const { popup, connect, searched, load, cell, accept: select } = institutionPopup(page, rows);
       connect(root);
-      searched.mockImplementation(load);
-      const renderedCode = cell(0, 1, outcome === 'ambiguous' ? code : 'fixture-old');
+      searched.mockImplementation(() => load(outcome === 'failed' ? -1 : 0));
+      const renderedCode = cell(0, 1, outcome === 'ambiguous' || outcome === 'failed' ? code : 'fixture-old');
       const renderedName = cell(0, 2, name);
       if (outcome === 'ambiguous') {
         cell(1, 1, 'fixture-other');
@@ -535,7 +571,9 @@ describe('Nexacro training binding', () => {
   it.each([
     { state: 'the generic row is listed twice', rows: 2, locked: false },
     { state: 'the field stays locked', rows: 1, locked: true },
-  ])('does not enter a course while $state', async ({ rows, locked }) => {
+    { state: 'the user has typed a name', rows: 1, locked: false, typed: 'Draft' },
+    { state: 'the native field already holds a name', rows: 1, locked: false, saved: 'Draft' },
+  ])('does not enter a course while $state', async ({ rows, locked, typed = '', saved = '' }) => {
     vi.useFakeTimers();
     const { window, doc, root, frame, bind, lookupPopup, gridCell } = activeFrame();
     try {
@@ -543,8 +581,8 @@ describe('Nexacro training binding', () => {
       bind(root, 'edt_crsecNm', { get_value: () => '' });
       bind(root, 'btn_crsecNm', { click: () => doc.body.append(popup) });
       const enter = vi.fn();
-      const input = Object.assign(doc.createElement('input'), { disabled: locked });
-      bind(popup, 'edt_inputCrsecNm', { get_value: () => '', set_value: enter }).append(input);
+      const input = Object.assign(doc.createElement('input'), { disabled: locked, value: typed });
+      bind(popup, 'edt_inputCrsecNm', { get_value: () => saved, set_value: enter }).append(input);
       const confirm = vi.fn();
       bind(popup, 'View_VM00024467_btn_0', { click: confirm });
       for (let row = 0; row < rows; row++) gridCell(popup, row, 1, '기타교육과정');
@@ -560,7 +598,7 @@ describe('Nexacro training binding', () => {
     }
   });
 
-  it.each(['unique', 'missing', 'ambiguous', 'reloaded', 'zero-area'] as const)('judges a searched course only on its refreshed results (%s)', async outcome => {
+  it.each(['unique', 'missing', 'ambiguous', 'reloaded', 'zero-area', 'different', 'replaced'] as const)('judges a searched course only on its refreshed results (%s)', async outcome => {
     vi.useFakeTimers();
     const { window, doc, root, frame, bind, lookupPopup, gridCell } = activeFrame();
     try {
@@ -596,16 +634,24 @@ describe('Nexacro training binding', () => {
         handlers.forEach(handler => handler(dataset, { reason: 0, errorcode: 0 }));
         setTimeout(paint, 100);
       }, delay);
-      bind(root, 'edt_crsecNm', { get_value: () => saved });
+      const parent = bind(root, 'edt_crsecNm', { get_value: () => saved });
       bind(root, 'btn_crsecNm', { click: () => { doc.body.append(popup); load(['기타교육과정', name], 200); } });
       bind(popup, 'edt_crsecNm', { get_value: () => query, set_value: (value: string) => { query = value; } });
       bind(popup, 'grd_list', { getBindDataset: () => dataset, getCellText: (row: number) => rows[row] });
       const direct = vi.fn();
       bind(popup, 'edt_inputCrsecNm', { set_value: direct }).append(doc.createElement('input'));
-      const refreshed = { unique: [name], missing: [], ambiguous: [name, name], reloaded: [name], 'zero-area': [name] }[outcome];
+      const refreshed = { unique: [name], missing: [], ambiguous: [name, name], reloaded: [name],
+        'zero-area': [name], different: [name], replaced: [name] }[outcome];
       const search = vi.fn(() => { load(refreshed, 400); });
       bind(popup, 'View_VM00024466_btn_0', { click: search });
-      const confirm = vi.fn(() => { saved = selected; popup.remove(); });
+      const confirm = vi.fn(() => {
+        saved = outcome === 'different' ? 'Another course' : selected;
+        popup.remove();
+        if (outcome === 'replaced') {
+          parent.remove();
+          bind(root, 'edt_crsecNm', { get_value: () => '' });
+        }
+      });
       bind(popup, 'View_VM00024467_btn_0', { click: confirm });
 
       const result = runLookup(frame, root, { field: 'course', value: name, search: true });
@@ -615,9 +661,10 @@ describe('Nexacro training binding', () => {
       expect(search).toHaveBeenCalledOnce();
       expect(query).toBe(name);
       expect(direct).not.toHaveBeenCalled();
-      expect(confirm).toHaveBeenCalledTimes(outcome === 'unique' ? 1 : 0);
-      expect(saved).toBe(outcome === 'unique' ? name : '');
-      expect(selected).toBe(outcome === 'unique' || outcome === 'reloaded' ? name : '');
+      const confirmed = ['unique', 'different', 'replaced'].includes(outcome);
+      expect(confirm).toHaveBeenCalledTimes(confirmed ? 1 : 0);
+      expect(saved).toBe(outcome === 'different' ? 'Another course' : confirmed ? name : '');
+      expect(selected).toBe(confirmed || outcome === 'reloaded' ? name : '');
     } finally {
       window.close();
       vi.useRealTimers();

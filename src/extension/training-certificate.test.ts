@@ -73,6 +73,12 @@ describe('training certificate labels', () => {
     expect(parseTrainingCertificate([labels, '발급기관: 가상 출판실']).institution).toBeUndefined();
   });
 
+  it('omits hours that overflow after adding minutes without dropping a valid duration', () => {
+    expect(parseTrainingCertificate(['교육시간: 999시간 60분 인정시간: 30분'])).toMatchObject({
+      actual: undefined, recognized: { hours: 0, minutes: 30 },
+    });
+  });
+
   it('defaults an explicitly labeled training duration into both fields', () => {
     expect(parseTrainingCertificate(['교육시간: 75분'])).toMatchObject({
       actual: { hours: 1, minutes: 15 },
