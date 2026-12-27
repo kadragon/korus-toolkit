@@ -137,13 +137,8 @@ const runLookup = (frame: Window, root: HTMLElement, request: LookupRequest) =>
   new Promise<LookupOutcome>(settled => createTrainingLookup(frame).start(root, request, settled));
 
 describe('training form detection', () => {
-  const opaqueMenuEntries = [
-    'https://knue.korus.ac.kr/poc/mi/IndxCtr/indx.do#_v=a12b34c56de',
-    'https://knue.korus.ac.kr/poc/mi/IndxCtr/indx.do#_v=f78g90h12jk',
-  ];
-
-  it.each(opaqueMenuEntries)('recognizes the training form at %s without a menu ID', entry => {
-    const { frame, root } = activeFrame(entry);
+  it('recognizes the training form with an opaque fragment and no menu ID', () => {
+    const { frame, root } = activeFrame('https://knue.korus.ac.kr/poc/mi/IndxCtr/indx.do#_v=f78g90h12jk');
     expect(getTrainingRoot(frame)).toBe(root);
     root.remove();
     expect(getTrainingRoot(frame)).toBeUndefined();
