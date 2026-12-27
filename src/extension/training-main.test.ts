@@ -4,18 +4,29 @@ import { createTrainingFields } from './training-fields';
 import { createTrainingLookup, type LookupOutcome, type LookupRequest } from './training-lookup';
 import { startTrainingMain } from './training-main';
 import {
-  attachmentDialog, fieldSuffix, getTrainingRoot, type FormField, type FormValues,
+  attachmentDialog, getTrainingRoot, type FormField, type FormValues,
 } from './training-form';
 import { decodeCommand, requestEvent, responseEvent, uploadCompleteEvent, uploadFailedEvent, uploadFileKey, uploadResetEvent } from './training-protocol';
 
 const trainingRootId = 'mainframe_FrameSet0_HRPFA1500101_NHRPFA013_01_form';
+
+// Model the KORUS form independently of the selectors used to find its controls.
+const trainingControlIds: Record<FormField, string> = {
+  begin: 'cal_edcBeginDe',
+  end: 'cal_edcEndDe',
+  actualHours: 'edt_acmsltHour',
+  actualMinutes: 'edt_acmsltMinute',
+  recognizedHours: 'edt_rcognHour',
+  recognizedMinutes: 'edt_rcognMinute',
+  content: 'edt_edcCn',
+};
 
 function setup() {
   const { window, root, frame } = activeFrame();
   const bound: FormValues = {};
   const wrappers = {} as Record<FormField, HTMLElement>;
   const controls = {} as Record<FormField, { set_value(value: string | number): void }>;
-  for (const [key, suffix] of Object.entries(fieldSuffix)) {
+  for (const [key, suffix] of Object.entries(trainingControlIds)) {
     const field = key as FormField;
     const wrapper = window.document.createElement('div');
     const input = window.document.createElement('input');
