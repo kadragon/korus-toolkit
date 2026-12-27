@@ -87,15 +87,21 @@ export function formControl(root: HTMLElement, suffix: string): HTMLElement | nu
     .find(control => control.id === id) ?? null;
 }
 
-export function attachmentDialog(doc: Document): { dialog: HTMLElement; input: HTMLInputElement } | undefined {
+// The file widget can remove and recreate its input while the same dialog stays open.
+export function visibleAttachmentDialog(doc: Document): HTMLElement | undefined {
   const dialogs = [...doc.querySelectorAll<HTMLElement>('.ui-dialog[role="dialog"]')].filter(dialog => {
     const title = doc.getElementById(dialog.getAttribute('aria-labelledby') ?? '') ??
       dialog.querySelector('.ui-dialog-title');
     return title?.textContent?.trim() === '파일관리' && isVisible(dialog);
   });
-  if (dialogs.length !== 1) return undefined;
-  const inputs = dialogs[0].querySelectorAll<HTMLInputElement>('input#files[type="file"][name="files[]"][multiple]');
-  return inputs.length === 1 ? { dialog: dialogs[0], input: inputs[0] } : undefined;
+  return dialogs.length === 1 ? dialogs[0] : undefined;
+}
+
+export function attachmentDialog(doc: Document): { dialog: HTMLElement; input: HTMLInputElement } | undefined {
+  const dialog = visibleAttachmentDialog(doc);
+  if (!dialog) return undefined;
+  const inputs = dialog.querySelectorAll<HTMLInputElement>('input#files[type="file"][name="files[]"][multiple]');
+  return inputs.length === 1 ? { dialog, input: inputs[0] } : undefined;
 }
 
 /** Visible popups that look up `field`. */
@@ -104,6 +110,6 @@ export function lookupPopups(doc: Document, field: LookupField): HTMLElement[] {
 }
 
 export function hasTrainingDialog(doc: Document): boolean {
-  if (attachmentDialog(doc)) return true;
+  if (visibleAttachmentDialog(doc)) return true;
   return (Object.keys(lookupSuffix) as LookupField[]).some(field => lookupPopups(doc, field).length > 0);
 }

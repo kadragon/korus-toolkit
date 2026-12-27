@@ -2,7 +2,7 @@ import {
   empty, isBlank, linkedControl, modelValue, type LinkedControl, type LoadHandler, type LookupDataset,
 } from './nexacro-control';
 import {
-  attachmentDialog, formControl, getTrainingRoot, hasTrainingDialog, isVisible, lookupPopups, type LookupField,
+  formControl, getTrainingRoot, hasTrainingDialog, isVisible, lookupPopups, visibleAttachmentDialog, type LookupField,
 } from './training-form';
 
 const lookups = {
@@ -337,7 +337,7 @@ async function runLookup(
   const parent = linkedControl(wrapper);
   const trigger = linkedControl(formControl(root, config.button));
   const active = () => !controller.signal.aborted && getTrainingRoot(frame) === root;
-  const safe = () => active() && !!wrapper && !!parent && isBlank(wrapper, parent) && !attachmentDialog(doc);
+  const safe = () => active() && !!wrapper && !!parent && isBlank(wrapper, parent) && !visibleAttachmentDialog(doc);
   if (!safe() || !trigger?.click || hasTrainingDialog(doc)) return false;
 
   let popup: HTMLElement | undefined;

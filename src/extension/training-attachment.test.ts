@@ -306,6 +306,28 @@ it.each([
   close();
 });
 
+it('waits for the file dialog to close even when the widget replaces its input', async () => {
+  const { window, doc, read, attach, openDialog, select, confirm, settle, close } = openResultPanel(registered);
+  attach();
+  const dialog = openDialog();
+  const first = new window.File(['first'], 'first.pdf');
+  const second = new window.File(['second'], 'second.pdf');
+  select(dialog, first);
+  confirm(first);
+  const input = dialog.querySelector('input')!;
+  input.remove();
+  await settle();
+  expect(read).not.toHaveBeenCalled();
+  dialog.append(input.cloneNode());
+  select(dialog, second);
+  confirm(second);
+  dialog.remove();
+  await settle();
+  expect(read).not.toHaveBeenCalled();
+  expect(doc.querySelector('section')?.textContent).toContain('자동 입력할 PDF를 하나만 선택하세요.');
+  close();
+});
+
 it('does not read a replacement selected while a failed upload is retrying', async () => {
   const { window, doc, frame, read, attach, openDialog, select, settle, close } = openResultPanel(registered);
   type Handler = (event: object, request: object, settings: object, result?: object) => void;
