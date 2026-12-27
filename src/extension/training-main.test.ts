@@ -192,6 +192,24 @@ describe('training form detection', () => {
 const distinct = { actualHours: 3, actualMinutes: 10, recognizedHours: 2, recognizedMinutes: 45 };
 
 describe('Nexacro training binding', () => {
+  it('fills both duration pairs when the numeric displays repaint after the setters', async () => {
+    const { bound, controls, fill, wrappers } = setup();
+    for (const key of Object.keys(distinct) as (keyof typeof distinct)[]) {
+      const control = controls[key];
+      const input = wrappers[key].querySelector('input')!;
+      const set = control.set_value;
+      control.set_value = value => {
+        set(value);
+        input.value = '0';
+        queueMicrotask(() => { input.value = String(value); });
+      };
+    }
+    const applied = fill(distinct);
+    await Promise.resolve();
+    expect(bound).toEqual(distinct);
+    expect(applied).toEqual(Object.keys(distinct));
+  });
+
   it('writes masked dates and separate durations through native binding despite automatic mirroring', () => {
     const { bound, fill } = setup();
     const values = { ...distinct, begin: '20310203', end: '20310304' };
