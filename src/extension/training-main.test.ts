@@ -226,6 +226,26 @@ describe('Nexacro training binding', () => {
     expect(bound).toEqual({ recognizedHours: 1, recognizedMinutes: 20 });
   });
 
+  it('keeps pending recognition minutes when the stored pair matches the automatic mirror', () => {
+    const { controls, wrappers, fill, bound } = setup();
+    controls.recognizedHours.set_value(2);
+    const minutes = wrappers.recognizedMinutes.querySelector('input')!;
+    minutes.value = '40';
+    expect(fill({ ...distinct, actualHours: 2, actualMinutes: 0 })).toEqual([]);
+    expect(minutes.value).toBe('40');
+    expect(bound).toEqual({ recognizedHours: 2 });
+  });
+
+  it('leaves the actual duration alone while its input is ahead of the native control', () => {
+    const { controls, wrappers, fill, bound } = setup();
+    Object.defineProperty(controls.actualMinutes, 'text', { value: '0' });
+    const minutes = wrappers.actualMinutes.querySelector('input')!;
+    minutes.value = '40';
+    fill(distinct);
+    expect(minutes.value).toBe('40');
+    expect(bound).toEqual({ recognizedHours: 2, recognizedMinutes: 45 });
+  });
+
   it('preserves intentionally edited zero and a pending uncommitted DOM input', () => {
     const { bound, wrappers, fill, userEvent } = setup();
     userEvent('recognizedHours', { type: 'keydown', key: '0', isTrusted: true });

@@ -68,6 +68,12 @@ export function hasValue(wrapper: HTMLElement, control: LinkedControl, field: Fo
   if (wrapper.contains(wrapper.ownerDocument.activeElement)) return false;
   const current = modelValue(control);
   if (empty(current)) return false;
+  if (typeof value === 'number') {
+    // A matching model can still have an uncommitted edit that a mirrored setter would erase.
+    const agrees = (display: unknown) => empty(display) || String(display) === String(value);
+    return String(current) === String(value) && agrees(control.text) &&
+      editableInputs(wrapper).every(input => agrees(input.value));
+  }
   if (!isDate(field)) return String(current) === String(value);
   const expected = String(value);
   return String(current) === expected || dateDisplay(control) === expected;
