@@ -74,7 +74,5 @@ export function hasValue(wrapper: HTMLElement, control: LinkedControl, field: Fo
     return String(current) === String(value) && agrees(control.text) &&
       editableInputs(wrapper).every(input => agrees(input.value));
   }
-  if (!isDate(field)) return String(current) === String(value);
-  const expected = String(value);
-  return String(current) === expected || dateDisplay(control) === expected;
+  return isDate(field) ? calendarDate(control) === value : String(current) === value;
 }

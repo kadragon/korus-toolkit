@@ -289,6 +289,18 @@ describe('Nexacro training binding', () => {
     expect(bound).toEqual({ ...first, ...next });
   });
 
+  it.each([
+    { end: '20310210' },
+    { begin: '20310201', end: '20310210' },
+  ])('does not pair a new end date with a stale start date display: %o', values => {
+    const { bound, controls, wrappers, fill } = setup();
+    controls.begin.set_value('20310301');
+    Object.assign(controls.begin, { get_value: () => bound.begin });
+    wrappers.begin.querySelector('input')!.value = '2031-02-01';
+    expect(fill(values)).toEqual([]);
+    expect(bound).toEqual({ begin: '20310301' });
+  });
+
   it('preserves dates and long content when they would overwrite or truncate a draft', () => {
     const { bound, wrappers, controls, fill } = setup();
     controls.begin.set_value('20310101');
