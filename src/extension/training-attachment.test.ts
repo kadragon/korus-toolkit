@@ -328,7 +328,7 @@ it('waits for the file dialog to close even when the widget replaces its input',
   close();
 });
 
-it('waits for closure across a visible dialog title redraw and ignores selections during the gap', async () => {
+it('waits for closure across a visible dialog title redraw', async () => {
   const { window, doc, read, attach, openDialog, select, confirm, settle, close } = openResultPanel(registered);
   attach();
   const dialog = openDialog();
@@ -340,11 +340,8 @@ it('waits for closure across a visible dialog title redraw and ignores selection
   await settle();
   expect(read).not.toHaveBeenCalled();
   expect(doc.querySelector('section')).toBeNull();
-  const other = new window.File(['other'], 'other.pdf');
-  select(dialog, other);
   title.textContent = '파일관리';
   await settle();
-  confirm(other);
   expect(read).not.toHaveBeenCalled();
   dialog.remove();
   await settle();
@@ -389,7 +386,7 @@ it('ignores a confirmation from another dialog before the observer sees it', asy
   close();
 });
 
-function retryWithReplacement() {
+function uploadPage() {
   const page = openResultPanel(registered);
   const { window, frame, attach, openDialog, select } = page;
   type Handler = (event: object, request: object, settings: object, result?: object) => void;
@@ -398,8 +395,6 @@ function retryWithReplacement() {
   observeTrainingUpload(frame);
   attach();
   const dialog = openDialog();
-  const first = new window.File(['first'], 'fixture.pdf', { lastModified: 1 });
-  const replacement = new window.File(['other'], 'fixture.pdf', { lastModified: 1 });
   const send = (file: File) => {
     const data = new window.FormData();
     data.append('files[]', file);
@@ -410,11 +405,56 @@ function retryWithReplacement() {
       {}, request, settings, success ? { rows: { attfgNo: 'fixture' } } : { success: false },
     );
   };
+  return { ...page, dialog, send };
+}
+
+it.each(['before', 'during'])('counts a second upload started %s a title redraw and confirmed during it', async timing => {
+  const { window, doc, read, dialog, send, select, settle, close } = uploadPage();
+  const first = new window.File(['first'], 'first.pdf');
+  const other = new window.File(['other'], 'other.pdf');
+  select(dialog, first, other);
+  send(first)(true);
+  const pending = timing === 'before' ? send(other) : undefined;
+  const title = dialog.querySelector('.ui-dialog-title')!;
+  title.textContent = '';
+  await settle();
+  (pending ?? send(other))(true);
+  title.textContent = '파일관리';
+  await settle();
+  dialog.remove();
+  await settle();
+  expect(read).not.toHaveBeenCalled();
+  expect(doc.querySelector('section')?.textContent).toContain('자동 입력할 PDF를 하나만 선택하세요.');
+  close();
+});
+
+it('does not credit a selection made under a blank title to a prior same-key file', async () => {
+  const { window, read, dialog, send, select, settle, close } = uploadPage();
+  select(dialog, new window.File(['first'], 'fixture.pdf'));
+  const title = dialog.querySelector('.ui-dialog-title')!;
+  title.textContent = '';
+  await settle();
+  const replacement = new window.File(['other'], 'fixture.pdf');
+  select(dialog, replacement);
+  title.textContent = '파일관리';
+  await settle();
+  send(replacement)(true);
+  dialog.remove();
+  await settle();
+  expect(read).not.toHaveBeenCalled();
+  close();
+});
+
+function retryWithReplacement() {
+  const page = uploadPage();
+  const { window, dialog, select, send } = page;
+  const first = new window.File(['first'], 'fixture.pdf', { lastModified: 1 });
+  const replacement = new window.File(['other'], 'fixture.pdf', { lastModified: 1 });
   select(dialog, first);
   send(first)(false);
   const retry = send(first);
   select(dialog, replacement);
-  return { ...page, dialog, retry, replacement, send };
+  return { ...page, retry, replacement };
 }
 
 it('does not read a replacement selected while a failed upload is retrying', async () => {

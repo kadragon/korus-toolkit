@@ -128,7 +128,13 @@ export function observeTrainingAttachment(
   doc.addEventListener('change', event => {
     if (!event.isTrusted || !armed) return;
     const popup = attachmentDialog(doc);
-    if (!popup || event.target !== popup.input) return;
+    if (!popup || event.target !== popup.input) {
+      // A missed selection could later confirm an older file with the same name and size.
+      const input = event.target;
+      if (input instanceof doc.defaultView!.HTMLInputElement && input.type === 'file' &&
+        input.files?.length && armed.dialog?.contains(input)) armed = undefined;
+      return;
+    }
     sync(getTrainingRoot(frame));
     if (!armed || popup.dialog !== armed.dialog || getTrainingRoot(frame) !== armed.root) return;
     for (const file of popup.input.files ?? []) {
@@ -145,7 +151,7 @@ export function observeTrainingAttachment(
 
   onUploadStatus(doc, (keys, target, status) => {
     if (!armed?.dialog || target !== armed.root || getTrainingRoot(frame) !== armed.root ||
-      visibleAttachmentDialog(doc) !== armed.dialog) return;
+      visibleAttachmentDialog(doc, armed.dialog) !== armed.dialog) return;
     for (const key of keys) {
       const previous = armed.failed.get(key);
       if (status === 'started') {
