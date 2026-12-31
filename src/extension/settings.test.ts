@@ -57,19 +57,24 @@ it('prevents saving stale fields while loading or clearing the phrase', async ()
   const save = document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
   const clear = document.querySelector<HTMLButtonElement>('#clear-button')!;
   const phrase = document.querySelector<HTMLTextAreaElement>('#prefill-phrase')!;
+  const placeholder = document.querySelector<HTMLInputElement>('#prefill-placeholder')!;
   await import('./settings');
   save.click();
   expect(set).not.toHaveBeenCalled();
   expect(phrase.disabled).toBe(true);
+  expect(placeholder.disabled).toBe(true);
   load();
   await vi.waitFor(() => expect(phrase.value).toBe('stored phrase'));
+  expect(placeholder.disabled).toBe(false);
 
   clear.click();
   save.click();
   expect(set).toHaveBeenCalledOnce();
   expect(phrase.disabled).toBe(true);
+  expect(placeholder.disabled).toBe(true);
   cleared();
   await vi.waitFor(() => expect(phrase.disabled).toBe(false));
+  expect(placeholder.disabled).toBe(false);
   expect(phrase.value).toBe('');
   expect(state).toEqual({ prefillPhrase: '', prefillPlaceholder: '' });
   expect(save.disabled).toBe(false);
