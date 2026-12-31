@@ -23,11 +23,13 @@ function createFakeApi(initialPhrase: unknown, initialPlaceholder: unknown = '')
   const api: ExtensionApi = {
     storage: {
       local: {
-        get: (_keys, callback) =>
-          callback({
-            [PREFILL_PHRASE_KEY]: phrase,
-            [PREFILL_PLACEHOLDER_KEY]: placeholder,
-          }),
+        get: (keys, callback) => {
+          const requested = Array.isArray(keys) ? keys : [keys];
+          const items: Record<string, unknown> = {};
+          if (requested.includes(PREFILL_PHRASE_KEY)) items[PREFILL_PHRASE_KEY] = phrase;
+          if (requested.includes(PREFILL_PLACEHOLDER_KEY)) items[PREFILL_PLACEHOLDER_KEY] = placeholder;
+          callback(items);
+        },
         set: (items, callback) => {
           setItems.push(items);
           phrase = items[PREFILL_PHRASE_KEY];
