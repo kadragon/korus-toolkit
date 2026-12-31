@@ -62,6 +62,15 @@ describe('phrase storage adapter', () => {
     });
   });
 
+  it.each([
+    ['synthetic phrase', ['unexpected'], { phrase: 'synthetic phrase', placeholder: '' }],
+    [{ unexpected: true }, '팀장님', { phrase: '', placeholder: '팀장님' }],
+  ])('validates phrase %j and placeholder %j independently', async (phrase, placeholder, expected) => {
+    const fake = createFakeApi(phrase, placeholder);
+
+    await expect(createPhraseStore(fake.api).load()).resolves.toEqual(expected);
+  });
+
   it('writes exactly two local-storage fields and preserves special characters', async () => {
     const fake = createFakeApi('');
     const settings: PhraseSettings = {
